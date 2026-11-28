@@ -18,6 +18,7 @@ use messenger_core::{
         Unreading,
     },
 };
+use nexus::Unobserved;
 
 /// The channel the fixture's configuration gives: what every room emission carries.
 fn fixture_channel() -> Channel {
@@ -360,7 +361,7 @@ async fn an_unobserved_post_in_the_thread_is_refused_typed() {
             content: Content::Text(Text("root".into())),
         })
         .await;
-    fixture.messenger.emission.posting = Posting_Data::Unposted(MatrixFailure::Unobserved);
+    fixture.messenger.emission.posting = Posting_Data::Unobserved(Unobserved::Unanswered);
     assert_eq!(
         fixture
             .messenger
@@ -369,7 +370,7 @@ async fn an_unobserved_post_in_the_thread_is_refused_typed() {
                 content: Content::Text(Text("reply".into())),
             })
             .await,
-        Outcome_Saying_Data::Refused(Refusal::MatrixFailure(MatrixFailure::Unobserved))
+        Outcome_Saying_Data::Refused(Refusal::Unobserved(Unobserved::Unanswered))
     );
 }
 

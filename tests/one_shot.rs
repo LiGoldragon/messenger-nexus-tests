@@ -180,7 +180,7 @@ fn a_killed_commander_is_answered_unobserved_typed() {
     assert_eq!(out(&opened), "Opened.$root1", "{}", String::from_utf8_lossy(&opened.stderr));
 
     let said = run(COMMUNICATION, &state, "Say.{ $root1 Text.«Lost?» }");
-    assert_eq!(out(&said), "Refused.MatrixFailure.Unobserved", "{}", String::from_utf8_lossy(&said.stderr));
+    assert_eq!(out(&said), "Refused.Unobserved.Unanswered", "{}", String::from_utf8_lossy(&said.stderr));
     assert_eq!(said.status.code(), Some(1));
     assert_eq!(commander.runs(), 2);
 }

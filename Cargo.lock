@@ -46,11 +46,12 @@ checksum = "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801"
 [[package]]
 name = "communication-commander"
 version = "0.1.0"
-source = "git+https://github.com/LiGoldragon/messenger-nexus?rev=27a9f861c8f357515ce65ff1be8c56ebfe48407a#27a9f861c8f357515ce65ff1be8c56ebfe48407a"
+source = "git+https://github.com/LiGoldragon/messenger-nexus?rev=5158ffc16c3361744bfdffe0c2404ac2c42b392f#5158ffc16c3361744bfdffe0c2404ac2c42b392f"
 dependencies = [
  "datom-codec",
  "flow-ethos",
  "messenger-core",
+ "nexus",
  "protos",
  "rkyv",
  "serde_json",
@@ -107,14 +108,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "ethos-zero"
+version = "30.0.0"
+source = "git+https://github.com/LiGoldragon/ethos-zero?rev=b97d952#b97d9526909a1ecebf61339f5723eaca53de5dca"
+dependencies = [
+ "datom-codec",
+ "prettyplease",
+ "proc-macro2",
+ "protos",
+ "quote",
+ "rkyv",
+ "syn 3.0.5",
+]
+
+[[package]]
 name = "flow-ethos"
 version = "0.54.0"
 source = "git+https://github.com/LiGoldragon/flow?rev=5c61d66648a17a218147f3ec11dd995847c8303d#5c61d66648a17a218147f3ec11dd995847c8303d"
 dependencies = [
  "datom-codec",
- "ethos-zero",
+ "ethos-zero 22.0.0",
  "protos",
  "rkyv",
+]
+
+[[package]]
+name = "futures-channel"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b1f9e3d69d39e4862ffed03ed071a76f9a13ba1d9109d355b0f0aa6b15e393c4"
+dependencies = [
+ "futures-core",
+ "futures-sink",
 ]
 
 [[package]]
@@ -122,6 +147,29 @@ name = "futures-core"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "92d699e522242e69e3003b94ecc1f960f3a5e015aa7c5d7486e65ad01dd94f5e"
+
+[[package]]
+name = "futures-io"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "53c0fa8157de1303bfffdaa1cc2a673bfffb60102f76b0ef4441659124373fed"
+
+[[package]]
+name = "futures-macro"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9fb9654ba8355388abeb8dcb4fc62f511300867002afc858860463bdd9fe0c44"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.5",
+]
+
+[[package]]
+name = "futures-sink"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1944426bf7d03f1d14f708785e4b33efd750b36d48a157b836b3efc15ede8e1d"
 
 [[package]]
 name = "futures-task"
@@ -135,8 +183,13 @@ version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0d50a92467f8ba5dd6e3ee5d4bd04d73ab2e4e1c44474a0674821dfce14b79bc"
 dependencies = [
+ "futures-channel",
  "futures-core",
+ "futures-io",
+ "futures-macro",
+ "futures-sink",
  "futures-task",
+ "memchr",
  "pin-project-lite",
  "slab",
 ]
@@ -195,11 +248,17 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 [[package]]
 name = "messenger-core"
 version = "0.1.0"
-source = "git+https://github.com/LiGoldragon/messenger-nexus?rev=27a9f861c8f357515ce65ff1be8c56ebfe48407a#27a9f861c8f357515ce65ff1be8c56ebfe48407a"
+source = "git+https://github.com/LiGoldragon/messenger-nexus?rev=5158ffc16c3361744bfdffe0c2404ac2c42b392f#5158ffc16c3361744bfdffe0c2404ac2c42b392f"
 dependencies = [
  "datom-codec",
  "flow-ethos",
+ "futures-channel",
+ "futures-util",
+ "mio",
+ "nexus",
  "rkyv",
+ "signal",
+ "tokio",
 ]
 
 [[package]]
@@ -210,6 +269,7 @@ dependencies = [
  "flow-ethos",
  "messenger-core",
  "mio",
+ "nexus",
  "serde_json",
  "tokio",
 ]
@@ -244,6 +304,21 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "nexus"
+version = "0.9.0"
+source = "git+https://github.com/LiGoldragon/nexus?rev=ea4db5a51083f114c624fc23c023c7a255376846#ea4db5a51083f114c624fc23c023c7a255376846"
+dependencies = [
+ "datom-codec",
+ "ethos-zero 30.0.0",
+ "futures-util",
+ "protos",
+ "rkyv",
+ "signal",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -411,6 +486,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "signal"
+version = "11.2.0"
+source = "git+https://github.com/LiGoldragon/signal?rev=4f5cbb9#4f5cbb9322ecae7a8821439179e778d495d7804a"
+dependencies = [
+ "datom-codec",
+ "ethos-zero 22.0.0",
+ "futures-core",
+ "protos",
+ "rkyv",
+ "thiserror",
+]
+
+[[package]]
 name = "signal-hook-registry"
 version = "1.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -462,6 +550,26 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "thiserror"
+version = "2.0.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
+dependencies = [
+ "thiserror-impl",
+]
+
+[[package]]
+name = "thiserror-impl"
+version = "2.0.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.5",
 ]
 
 [[package]]

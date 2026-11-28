@@ -23,6 +23,7 @@ use messenger_core::{
     },
     operations::Emitting,
 };
+use nexus::Unobserved;
 use support::{ROOM, Scratch, Stub, channel, one_stub_at_a_time};
 
 const STATE: &str = "/state";
@@ -151,7 +152,7 @@ fn a_notice_that_prints_no_event_id_or_is_killed_is_unobserved() {
         let announced = block_on(commander(&locked(&scratch)).post_unreadable(PostUnreadable_Data {
             channel: channel(&stub.program()),
         }));
-        assert_eq!(announced, Announcing_Data::Unposted(MatrixFailure::Unobserved), "{name}");
+        assert_eq!(announced, Announcing_Data::Unobserved(Unobserved::Unanswered), "{name}");
     }
 }
 
@@ -190,7 +191,7 @@ fn a_commander_killed_by_a_signal_is_unobserved() {
     let _one = one_stub_at_a_time();
     let scratch = Scratch::new("killed");
     let (_, rooted) = root(&scratch, "kill -9 $$", "x");
-    assert_eq!(rooted, Rooting_Data::Unrooted(MatrixFailure::Unobserved));
+    assert_eq!(rooted, Rooting_Data::Unobserved(Unobserved::Unanswered));
 
     let scratch = Scratch::new("killed-thread");
     let stub = Stub::new(&scratch, "kill -9 $$");
@@ -199,7 +200,7 @@ fn a_commander_killed_by_a_signal_is_unobserved() {
         thread_id: ThreadId("$root".into()),
         content: text("x"),
     }));
-    assert_eq!(posted, Posting_Data::Unposted(MatrixFailure::Unobserved));
+    assert_eq!(posted, Posting_Data::Unobserved(Unobserved::Unanswered));
 }
 
 #[test]
@@ -207,7 +208,7 @@ fn an_exit_without_an_event_id_is_unobserved() {
     let _one = one_stub_at_a_time();
     let scratch = Scratch::new("no-event");
     let (_, rooted) = root(&scratch, "echo 'nothing to see'", "x");
-    assert_eq!(rooted, Rooting_Data::Unrooted(MatrixFailure::Unobserved));
+    assert_eq!(rooted, Rooting_Data::Unobserved(Unobserved::Unanswered));
 
     let scratch = Scratch::new("no-event-thread");
     let stub = Stub::new(&scratch, "exit 0");
@@ -216,7 +217,7 @@ fn an_exit_without_an_event_id_is_unobserved() {
         thread_id: ThreadId("$root".into()),
         content: text("x"),
     }));
-    assert_eq!(posted, Posting_Data::Unposted(MatrixFailure::Unobserved));
+    assert_eq!(posted, Posting_Data::Unobserved(Unobserved::Unanswered));
 }
 
 #[test]
@@ -292,7 +293,7 @@ fn the_commander_reads_its_input_from_the_locked_file_which_is_emptied_after() {
 }
 
 #[test]
-fn a_commander_that_does_not_start_is_a_matrix_failure() {
+fn a_commander_that_does_not_start_is_its_own_failure_with_its_cause() {
     let scratch = Scratch::new("absent");
     let absent = scratch.path().join("no-such-commander");
     let rooted = block_on(commander(&locked(&scratch)).post_root(PostRoot_Data {
@@ -300,10 +301,10 @@ fn a_commander_that_does_not_start_is_a_matrix_failure() {
         subject: Subject("s".into()),
         content: text("x"),
     }));
-    let Rooting_Data::Unrooted(failure) = rooted else {
-        panic!("expected Unrooted, found {rooted:?}");
+    let Rooting_Data::Unrooted(MatrixFailure::Unstarted(cause)) = &rooted else {
+        panic!("expected Unrooted.Unstarted, found {rooted:?}");
     };
-    assert!(other(&failure).contains("did not start"), "{failure:?}");
+    assert!(cause.contains("no-such-commander"), "{cause:?}");
 }
 
 const UPLOAD_LINE: &str = r#"{"content_uri": "mxc://matrix.org/up", "decryption_dict": {"v": "v2", "key": {"kty": "oct", "alg": "A256CTR", "ext": true, "k": "somekey", "key_ops": ["encrypt", "decrypt"]}, "iv": "someiv", "hashes": {"sha256": "someSHA"}}, "uuid": "", "start_time": 1.5, "end_time": 2.5, "timeout": 0}"#;
@@ -528,6 +529,30 @@ fn deliver_maps_a_refusing_reply_and_an_exit_status() {
         delivered,
         Delivery_Data::Undelivered(FlowFailure::Exited(ExitStatus(3)))
     );
+}
+
+#[test]
+fn a_flow_client_that_does_not_start_is_its_own_failure_with_its_cause() {
+    let scratch = Scratch::new("flow-absent");
+    let absent = scratch.path().join("no-such-flow");
+    let request = Deliver_Data {
+        flow_client_path: FlowClientPath(absent.to_str().unwrap().to_owned()),
+        ..deliver_request(&Stub::new(&scratch, "exit 0"), About::Outside)
+    };
+    let delivered = block_on(commander(&locked(&scratch)).deliver(request));
+    let Delivery_Data::Undelivered(FlowFailure::Unstarted(cause)) = &delivered else {
+        panic!("expected Undelivered.Unstarted, found {delivered:?}");
+    };
+    assert!(cause.contains("no-such-flow"), "{cause:?}");
+}
+
+#[test]
+fn a_flow_client_killed_by_a_signal_is_unanswered() {
+    let _one = one_stub_at_a_time();
+    let scratch = Scratch::new("flow-killed");
+    let stub = Stub::new(&scratch, "kill -9 $$");
+    let delivered = block_on(commander(&locked(&scratch)).deliver(deliver_request(&stub, About::Outside)));
+    assert_eq!(delivered, Delivery_Data::Unobserved(Unobserved::Unanswered));
 }
 
 /// The Flow client's status-0 replies, each read as delivered, refused or
