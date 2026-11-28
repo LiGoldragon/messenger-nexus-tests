@@ -3,17 +3,18 @@ use messenger_core::{
     Configuration, Content, CredentialPath, CryptoStorePath, FlowClientPath, Homeserver,
     LivingUserId, MatrixFailure, Reason, Refusal, RoomId, Setting, Subject, Text, ThreadId,
     emission::{
-        About, Deliver_Data, Delivery_Data, Emission, PostInThread_Data, PostRoot_Data,
-        Posting_Data, Rooting_Data,
+        About, Announcing_Data, Deliver_Data, Delivery_Data, Emission, PostInThread_Data,
+        PostRoot_Data, PostUnreadable, Posting_Data, Rooting_Data,
     },
-    memory::State,
+    memory::{Notice, State},
     operation::{
         Configuring_Data, Observing_Data, Operation, Operation_Hearing_Data,
         Operation_Opening_Data, Operation_Saying_Data, Outcome, Outcome_Hearing_Data,
-        Outcome_Opening_Data, Outcome_Saying_Data,
+        Outcome_Opening_Data, Outcome_Saying_Data, Unreadable_Data,
     },
     operations::{
         Attempting, Configuring, Emitting, Hearing, Messenger, Opening, Remembering, Saying,
+        Unreading,
     },
 };
 
@@ -45,6 +46,7 @@ struct RecordingEmission {
     rooting: Rooting_Data,
     posting: Posting_Data,
     delivery: Delivery_Data,
+    announcing: Announcing_Data,
 }
 impl Emitting for RecordingEmission {
     async fn post_root(&mut self, request: PostRoot_Data) -> Rooting_Data {
@@ -58,6 +60,10 @@ impl Emitting for RecordingEmission {
     async fn deliver(&mut self, request: Deliver_Data) -> Delivery_Data {
         self.seen.push(Emission::Deliver(request));
         self.delivery.clone()
+    }
+    async fn post_unreadable(&mut self, request: PostUnreadable) -> Announcing_Data {
+        self.seen.push(Emission::PostUnreadable(request));
+        self.announcing.clone()
     }
 }
 
@@ -83,6 +89,7 @@ impl Default for Fixture {
                 memory: CellMemory {
                     state: State {
                         thread_vector: Vec::new(),
+                        notice: Notice::Quiet,
                         configuration: Configuration {
                             homeserver_option: Some(Homeserver("http://127.0.0.1".into())),
                             room_id_option: Some(RoomId("!isolated:fixture.invalid".into())),
@@ -105,6 +112,7 @@ impl Default for Fixture {
                     rooting: Rooting_Data::Rooted(ThreadId("$root".into())),
                     posting: Posting_Data::Posted,
                     delivery: Delivery_Data::Delivered,
+                    announcing: Announcing_Data::Posted,
                 },
             },
         }
@@ -368,4 +376,102 @@ async fn room_message_requires_a_configured_communicator() {
         Outcome_Hearing_Data::Refused(Refusal::Unconfigured)
     );
     assert!(fixture.messenger.emission.seen.is_empty());
+}
+
+#[tokio::test]
+async fn first_unread_announces_once_and_emits_one_post() {
+    let mut fixture = Fixture::default();
+    assert_eq!(
+        fixture.messenger.unread().await,
+        Unreadable_Data::Announced
+    );
+    assert_eq!(
+        fixture.messenger.emission.seen,
+        vec![Emission::PostUnreadable(PostUnreadable {})]
+    );
+    assert_eq!(fixture.messenger.memory.state.notice, Notice::Announced);
+}
+
+#[tokio::test]
+async fn second_unread_is_withheld_without_an_emission() {
+    let mut fixture = Fixture::default();
+    fixture.messenger.unread().await;
+    fixture.messenger.emission.seen.clear();
+    assert_eq!(
+        fixture.messenger.unread().await,
+        Unreadable_Data::Withheld
+    );
+    assert!(fixture.messenger.emission.seen.is_empty());
+}
+
+#[tokio::test]
+async fn an_admitted_heard_lifts_the_rule_so_the_next_unread_announces_again() {
+    let mut fixture = Fixture::default();
+    fixture.messenger.unread().await;
+    assert_eq!(
+        fixture
+            .messenger
+            .hear(Operation_Hearing_Data {
+                thread_id_option: None,
+                content: Content::Text(Text("said again".into())),
+            })
+            .await,
+        Outcome_Hearing_Data::Delivered
+    );
+    assert_eq!(fixture.messenger.memory.state.notice, Notice::Quiet);
+    fixture.messenger.emission.seen.clear();
+    assert_eq!(
+        fixture.messenger.attempt(Operation::Unread).await,
+        Outcome::Unreadable(Unreadable_Data::Announced)
+    );
+    assert_eq!(
+        fixture.messenger.emission.seen,
+        vec![Emission::PostUnreadable(PostUnreadable {})]
+    );
+}
+
+#[tokio::test]
+async fn a_heard_that_is_refused_still_lifts_the_rule() {
+    let mut fixture = Fixture::default();
+    fixture.messenger.unread().await;
+    assert_eq!(
+        fixture
+            .messenger
+            .hear(Operation_Hearing_Data {
+                thread_id_option: Some(ThreadId("$unknown".into())),
+                content: Content::Text(Text("reply".into())),
+            })
+            .await,
+        Outcome_Hearing_Data::Refused(Refusal::UnknownThread(ThreadId("$unknown".into())))
+    );
+    assert_eq!(fixture.messenger.memory.state.notice, Notice::Quiet);
+}
+
+#[tokio::test]
+async fn an_unposted_notice_is_not_recorded_so_the_next_unread_tries_again() {
+    let mut fixture = Fixture::default();
+    fixture.messenger.emission.announcing = Announcing_Data::Unposted(MatrixFailure::Forbidden);
+    assert_eq!(
+        fixture.messenger.unread().await,
+        Unreadable_Data::Refused(Refusal::MatrixFailure(MatrixFailure::Forbidden))
+    );
+    assert_eq!(fixture.messenger.memory.state.notice, Notice::Quiet);
+    fixture.messenger.emission.announcing = Announcing_Data::Posted;
+    assert_eq!(
+        fixture.messenger.unread().await,
+        Unreadable_Data::Announced
+    );
+    assert_eq!(fixture.messenger.emission.seen.len(), 2);
+}
+
+#[tokio::test]
+async fn unread_without_configuration_is_refused_without_an_external_call() {
+    let mut fixture = Fixture::default();
+    fixture.messenger.memory.state.configuration.room_id_option = None;
+    assert_eq!(
+        fixture.messenger.unread().await,
+        Unreadable_Data::Refused(Refusal::Unconfigured)
+    );
+    assert!(fixture.messenger.emission.seen.is_empty());
+    assert_eq!(fixture.messenger.memory.state.notice, Notice::Quiet);
 }
