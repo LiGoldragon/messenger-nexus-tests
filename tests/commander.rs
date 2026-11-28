@@ -57,7 +57,7 @@ fn text(words: &str) -> Content {
 
 fn root(scratch: &Scratch, body: &str, words: &str) -> (Stub, Rooting_Data) {
     let stub = Stub::new(scratch, body);
-    let rooted = block_on(commander(&locked(&scratch)).post_root(PostRoot_Data {
+    let rooted = block_on(commander(&locked(scratch)).post_root(PostRoot_Data {
         channel: channel(&stub.program()),
         subject: Subject("The reset rule".into()),
         content: text(words),
