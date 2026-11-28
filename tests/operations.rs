@@ -110,6 +110,9 @@ impl Default for Fixture {
                         hearing: memory::Hearing {
                             since_option: None,
                             admitted_vector: Vec::new(),
+                            waiting_vector: Vec::new(),
+                            undecrypted_vector: Vec::new(),
+                            reached_option: None,
                         },
                         configuration: Configuration {
                             homeserver_option: Some(Homeserver("http://127.0.0.1".into())),

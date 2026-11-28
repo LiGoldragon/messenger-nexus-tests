@@ -14,8 +14,8 @@ datom = ["messenger-core/datom", "flow/datom"]
 commander = ["datom", "dep:communication-commander", "dep:serde_json", "dep:signal-flow", "signal-flow/datom", "dep:datom-codec", "dep:protos"]
 
 [dependencies]
-messenger-core = { git = "https://github.com/LiGoldragon/messenger-nexus", rev = "4ca3d9cfcb36de6f23cae6fbe71c4c23a7e5872e", default-features = false }
-communication-commander = { git = "https://github.com/LiGoldragon/messenger-nexus", rev = "4ca3d9cfcb36de6f23cae6fbe71c4c23a7e5872e", optional = true }
+messenger-core = { git = "https://github.com/LiGoldragon/messenger-nexus", rev = "0d9d1da312af7900e0cc4b58f5404371a992ad51", default-features = false }
+communication-commander = { git = "https://github.com/LiGoldragon/messenger-nexus", rev = "0d9d1da312af7900e0cc4b58f5404371a992ad51", optional = true }
 flow = { package = "flow-ethos", git = "https://github.com/LiGoldragon/flow", rev = "062ef9e1", default-features = false }
 # The Flow edge's replies are written by signal-flow, as the flow client prints them.
 signal-flow = { git = "https://github.com/LiGoldragon/signal-flow", rev = "5c858a1", default-features = false, optional = true }

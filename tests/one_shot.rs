@@ -378,7 +378,7 @@ fn an_admitted_event_runs_once_and_is_remembered_in_the_memory() {
     use communication_commander::Admitting;
     use messenger_core::{
         EventId,
-        memory::{Admission, Admitted, Since},
+        memory::{Admission, Admitted, EventTime, Reached, Since, Waiting},
         signal::Input,
     };
     let _one = one_stub_at_a_time();
@@ -405,4 +405,18 @@ fn an_admitted_event_runs_once_and_is_remembered_in_the_memory() {
 
     OneShot::new(&state).begin_hearing(Since(42)).unwrap();
     assert_eq!(OneShot::new(&state).hearing().unwrap().since_option, Some(Since(42)));
+
+    // What else is remembered of hearing is changed under the same lock, and
+    // leaves the rest as it stood.
+    let waiting = Waiting { event_id: EventId("$waits".into()), event_time: EventTime(43) };
+    OneShot::new(&state)
+        .remember_hearing(|hearing| {
+            hearing.waiting_vector = vec![waiting.clone()];
+            hearing.reached_option = Some(Reached(43));
+        })
+        .unwrap();
+    let hearing = OneShot::new(&state).hearing().unwrap();
+    assert_eq!(hearing.waiting_vector, vec![waiting]);
+    assert_eq!(hearing.reached_option, Some(Reached(43)));
+    assert_eq!(hearing.since_option, Some(Since(42)));
 }

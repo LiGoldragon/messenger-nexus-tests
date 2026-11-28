@@ -5,7 +5,9 @@ mod support;
 use communication_commander::FileMemory;
 use messenger_core::{
     CommanderPath, Configuration, CredentialsPath, EventId, StorePath, Homeserver, Refusal, RoomId, Subject, Thread, ThreadId,
-    memory::{Admission, Admitted, Hearing, Notice, Since, State},
+    memory::{
+        Admission, Admitted, Ciphertext, EventTime, Hearing, Notice, Reached, Since, State, Undecrypted, Waiting,
+    },
     operations::Remembering,
 };
 use support::Scratch;
@@ -42,6 +44,16 @@ fn state() -> State {
                 admission: Admission::Unread,
                 event_id: EventId("$utd:matrix.org".into()),
             }],
+            waiting_vector: vec![Waiting {
+                event_id: EventId("$waits:matrix.org".into()),
+                event_time: EventTime(1_700_000_000_500),
+            }],
+            undecrypted_vector: vec![Undecrypted {
+                event_id: EventId("$utd:matrix.org".into()),
+                event_time: EventTime(1_700_000_000_400),
+                ciphertext: Ciphertext(r#"{"content":{"ciphertext":"sealed"}}"#.into()),
+            }],
+            reached_option: Some(Reached(1_700_000_000_500)),
         },
     }
 }
@@ -72,6 +84,9 @@ fn a_memory_nothing_was_kept_in_is_blank() {
     assert_eq!(recalled.configuration.commander_path_option, None);
     assert_eq!(recalled.hearing.since_option, None);
     assert!(recalled.hearing.admitted_vector.is_empty());
+    assert!(recalled.hearing.waiting_vector.is_empty());
+    assert!(recalled.hearing.undecrypted_vector.is_empty());
+    assert_eq!(recalled.hearing.reached_option, None);
 }
 
 #[test]
