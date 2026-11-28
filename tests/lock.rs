@@ -40,3 +40,21 @@ fn a_second_locker_waits_for_the_first() {
         .expect("the second locker takes the lock once the first lets go");
     waiter.join().unwrap();
 }
+
+#[test]
+fn the_file_given_to_a_commander_holds_its_input_and_the_lock_after_the_holder_is_dropped() {
+    let scratch = Scratch::new("lock-given");
+    let state = StateDirectory::new(scratch.path());
+    let held = StateLock::acquire(&state).unwrap();
+    let mut given = held.standard_input("the event").unwrap();
+    drop(held);
+    assert!(
+        StateLock::try_acquire(&state).unwrap().is_none(),
+        "the descriptor given away still holds the lock"
+    );
+    let mut input = String::new();
+    std::io::Read::read_to_string(&mut given, &mut input).unwrap();
+    assert_eq!(input, "the event");
+    drop(given);
+    assert!(StateLock::try_acquire(&state).unwrap().is_some());
+}

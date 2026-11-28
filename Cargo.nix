@@ -213,8 +213,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/messenger-nexus";
-          rev = "fafc356a54cf0c2c14b3e3bc946a410c9765f2f2";
-          sha256 = "1av09nszdf4hp0l7g0jqhg7zab5qz7n9pqf4q2rnds50zb3ychl3";
+          rev = "62f425a5a716866bd678c33e33acd95fd3ce894b";
+          sha256 = "1jgsr4wqlkmqnrj3ff7cr31fmap20jw34pp52a9rd45k9g1bs9pb";
         };
         libName = "communication_commander";
         dependencies = [
@@ -691,8 +691,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/messenger-nexus";
-          rev = "fafc356a54cf0c2c14b3e3bc946a410c9765f2f2";
-          sha256 = "1av09nszdf4hp0l7g0jqhg7zab5qz7n9pqf4q2rnds50zb3ychl3";
+          rev = "62f425a5a716866bd678c33e33acd95fd3ce894b";
+          sha256 = "1jgsr4wqlkmqnrj3ff7cr31fmap20jw34pp52a9rd45k9g1bs9pb";
         };
         libName = "messenger_core";
         dependencies = [

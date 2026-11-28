@@ -5,10 +5,12 @@ mod support;
 
 use std::{
     path::Path,
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
 };
 
-use communication_commander::{FileMemory, OneShot, commander::UNREADABLE_NOTICE};
+use communication_commander::{
+    FileMemory, OneShot, StateDirectory, StateLock, commander::UNREADABLE_NOTICE,
+};
 use messenger_core::{memory::Notice, operations::Remembering};
 use support::{Scratch, Stub, one_stub_at_a_time};
 
@@ -73,13 +75,10 @@ fn configure_observe_open_say_and_hear_in_one_state() {
     let opened = run(COMMUNICATION, &state, "Open.{ { Mind core Sol } «The reset rule» Text.«Reset.2 is published.» }");
     assert_eq!(out(&opened), "Opened.$root1", "{}", String::from_utf8_lossy(&opened.stderr));
     let argv = commander.argv().unwrap();
-    assert_eq!(argv[..6], [
-        "-c".to_owned(),
-        state.join("sending/credentials.json").display().to_string(),
-        "-s".to_owned(),
-        state.join("sending/store").display().to_string(),
-        "-r".to_owned(),
-        "#athena-communication-nexus:matrix.org".to_owned(),
+    assert_eq!(argv[..3], [
+        format!("--credentials={}", state.join("sending/credentials.json").display()),
+        format!("--store={}", state.join("sending/store").display()),
+        "--room=#athena-communication-nexus:matrix.org".to_owned(),
     ]);
 
     let said = run(COMMUNICATION, &state, "Say.{ $root1 Text.«Landed.» }");
@@ -108,6 +107,59 @@ fn configure_observe_open_say_and_hear_in_one_state() {
 
     assert!(state.join("memory").exists());
     assert!(state.join("lock").exists());
+}
+
+/// Waits up to ten seconds for `ready`, checking every 20 ms.
+fn within_ten_seconds(mut ready: impl FnMut() -> bool) -> bool {
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(10) {
+        if ready() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    false
+}
+
+#[test]
+fn a_commander_whose_caller_is_killed_keeps_the_state_locked_until_it_ends() {
+    let _one = one_stub_at_a_time();
+    let scratch = Scratch::new("orphan");
+    let state = scratch.path().join("state");
+    let commander = Stub::new(
+        &scratch,
+        "touch \"$here/started\"\n\
+         while [ ! -e \"$here/release\" ]; do sleep 0.02; done\n\
+         touch \"$here/ended\"\n\
+         printf '%s\\n' '{\"event_id\":\"$e\"}'",
+    );
+    configure(&state, "Configure.Homeserver.«h»");
+    configure(&state, "Configure.RoomId.«!r:h»");
+    configure(&state, &format!("Configure.CommanderPath.«{}»", commander.program().display()));
+    let stub = scratch.path().join("stub");
+
+    let mut caller = Command::new(COMMUNICATION)
+        .arg(&state)
+        .arg("Open.{ { Mind core Sol } «Subject» Text.«x» }")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    assert!(within_ten_seconds(|| stub.join("started").exists()), "the commander started");
+    caller.kill().unwrap();
+    caller.wait().unwrap();
+
+    let directory = StateDirectory::new(&state);
+    assert!(
+        StateLock::try_acquire(&directory).unwrap().is_none(),
+        "the orphaned commander still holds the lock"
+    );
+    std::fs::write(stub.join("release"), "").unwrap();
+    assert!(
+        within_ten_seconds(|| StateLock::try_acquire(&directory).unwrap().is_some()),
+        "the lock is free once the commander has ended"
+    );
+    assert!(stub.join("ended").exists());
 }
 
 #[test]
@@ -210,7 +262,7 @@ printf '%s\n' '{"event_id":"$notice","room_id":"!r"}'"#,
     assert_eq!(out(&first), "UnreadAccepted", "{}", String::from_utf8_lossy(&first.stderr));
     assert_eq!(first.status.code(), Some(0));
     assert_eq!(posts(), 1);
-    assert!(commander.argv().unwrap().contains(&UNREADABLE_NOTICE.to_owned()));
+    assert!(commander.argv().unwrap().contains(&format!("--message={UNREADABLE_NOTICE}")));
     assert_eq!(notice(), Notice::Announced);
 
     for _ in 0..2 {
