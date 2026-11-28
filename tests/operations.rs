@@ -1,6 +1,7 @@
 use flow::{Address, Aspect, Model, Topic};
 use messenger_core::{
-    Channel, CommanderPath, Configuration, Content, EventId, FlowClientPath, Homeserver,
+    Channel, CommanderPath, Configuration, Content, CredentialsPath, EventId, FlowClientPath,
+    Homeserver, StorePath,
     LivingUserId, MatrixFailure, Reason, Refusal, RoomId, Setting, Subject, Text, ThreadId,
     emission::{
         About, Announcing_Data, Deliver_Data, Delivery_Data, Emission, PostInThread_Data,
@@ -25,6 +26,8 @@ fn fixture_channel() -> Channel {
         homeserver: Homeserver("http://127.0.0.1".into()),
         room_id: RoomId("!isolated:fixture.invalid".into()),
         commander_path: CommanderPath("/fixture/matrix-commander".into()),
+        credentials_path: CredentialsPath("/fixture/sending/credentials.json".into()),
+        store_path: StorePath("/fixture/sending/store".into()),
     }
 }
 
@@ -115,6 +118,10 @@ impl Default for Fixture {
                             )),
                             address_option: Some(communicator),
                             flow_client_path_option: Some(FlowClientPath("/fixture/flow".into())),
+                            credentials_path_option: Some(CredentialsPath(
+                                "/fixture/sending/credentials.json".into(),
+                            )),
+                            store_path_option: Some(StorePath("/fixture/sending/store".into())),
                         },
                     },
                     recall_failure: None,
@@ -310,6 +317,37 @@ fn configuration_changes_only_the_selected_value() {
     let mut expected = before;
     expected.room_id_option = Some(RoomId("!new:fixture.invalid".into()));
     assert_eq!(fixture.messenger.memory.state.configuration, expected);
+}
+
+/// The sending device's credentials and store are configured like any other
+/// value, and a channel is not made without them: the translator keeps none.
+#[tokio::test]
+async fn the_credentials_and_store_are_configured_and_carried_in_the_channel() {
+    let mut fixture = Fixture::default();
+    let credentials = CredentialsPath("/place/state/sending/credentials.json".into());
+    let store = StorePath("/place/state/sending/store".into());
+    assert_eq!(
+        fixture.messenger.configure(Setting::CredentialsPath(credentials.clone())),
+        Configuring_Data::Configured
+    );
+    assert_eq!(
+        fixture.messenger.configure(Setting::StorePath(store.clone())),
+        Configuring_Data::Configured
+    );
+    let channel = fixture.messenger.memory.state.configuration.channel().unwrap();
+    assert_eq!((channel.credentials_path, channel.store_path), (credentials, store));
+
+    fixture.messenger.memory.state.configuration.store_path_option = None;
+    let result = fixture
+        .messenger
+        .open(Operation_Opening_Data {
+            address: fixture.opener.clone(),
+            subject: Subject("No store".into()),
+            content: Content::Text(Text("x".into())),
+        })
+        .await;
+    assert_eq!(result, Outcome_Opening_Data::Refused(Refusal::Unconfigured));
+    assert!(fixture.messenger.emission.seen.is_empty());
 }
 
 #[tokio::test]

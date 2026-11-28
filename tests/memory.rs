@@ -4,7 +4,7 @@ mod support;
 
 use communication_commander::FileMemory;
 use messenger_core::{
-    CommanderPath, Configuration, Homeserver, Refusal, RoomId, Subject, Thread, ThreadId,
+    CommanderPath, Configuration, CredentialsPath, StorePath, Homeserver, Refusal, RoomId, Subject, Thread, ThreadId,
     memory::{Notice, State},
     operations::Remembering,
 };
@@ -32,6 +32,8 @@ fn state() -> State {
             commander_path_option: Some(CommanderPath("/bin/matrix-commander".into())),
             address_option: Some(address()),
             flow_client_path_option: None,
+            credentials_path_option: Some(CredentialsPath("/state/sending/credentials.json".into())),
+            store_path_option: Some(StorePath("/state/sending/store".into())),
         },
         notice: Notice::Announced,
     }

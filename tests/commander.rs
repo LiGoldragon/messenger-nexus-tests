@@ -23,9 +23,8 @@ use messenger_core::{
     },
     operations::Emitting,
 };
-use support::{ROOM, Scratch, Stub, channel, one_stub_at_a_time};
+use support::{CREDENTIALS, ROOM, STORE, Scratch, Stub, channel, one_stub_at_a_time};
 
-const STATE: &str = "/state";
 const EVENT_LINE: &str = r#"printf '%s\n' '{"event_id":"$x","room_id":"!r"}'"#;
 
 /// The lock a Commander runs under, over a scratch state of its own; its file
@@ -35,14 +34,12 @@ fn locked(scratch: &Scratch) -> StateLock {
 }
 
 fn commander(lock: &StateLock) -> Commander<'_> {
-    Commander::new(&StateDirectory::new(STATE), lock)
+    Commander::new(lock)
 }
 
+/// The credentials and store come from the channel the emission carries.
 fn paths() -> [String; 2] {
-    [
-        "--credentials=/state/sending/credentials.json".into(),
-        "--store=/state/sending/store".into(),
-    ]
+    [format!("--credentials={CREDENTIALS}"), format!("--store={STORE}")]
 }
 
 fn expected(rest: &[&str]) -> Vec<String> {

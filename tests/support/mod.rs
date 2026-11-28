@@ -12,7 +12,7 @@ use std::{
     },
 };
 
-use messenger_core::{Channel, CommanderPath, Homeserver, RoomId};
+use messenger_core::{Channel, CommanderPath, CredentialsPath, Homeserver, RoomId, StorePath};
 
 /// A stub that is written and run while another thread forks may meet a busy
 /// text file; the tests that write a stub take this lock for their whole run.
@@ -118,11 +118,17 @@ impl Stub {
 }
 
 pub const ROOM: &str = "#athena-communication-nexus:matrix.org";
+/// The sending device's credentials and store a channel carries: the Matrix
+/// client program's files, which the translator never opens.
+pub const CREDENTIALS: &str = "/state/sending/credentials.json";
+pub const STORE: &str = "/state/sending/store";
 
 pub fn channel(program: &Path) -> Channel {
     Channel {
         homeserver: Homeserver("https://matrix.org".into()),
         room_id: RoomId(ROOM.into()),
         commander_path: CommanderPath(program.to_str().unwrap().into()),
+        credentials_path: CredentialsPath(CREDENTIALS.into()),
+        store_path: StorePath(STORE.into()),
     }
 }

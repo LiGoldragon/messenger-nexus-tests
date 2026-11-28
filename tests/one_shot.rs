@@ -1,5 +1,6 @@
 //! The one-shot command end to end against a stub commander and a stub flow
-//! client, in a state directory of its own: the binaries as a person runs them.
+//! client, in a Place of its own: the binaries as a person runs them, each
+//! given one datom pairing the Place with the input.
 
 mod support;
 
@@ -17,8 +18,18 @@ use support::{Scratch, Stub, one_stub_at_a_time};
 const COMMUNICATION: &str = env!("CARGO_BIN_EXE_communication");
 const COMMUNICATION_META: &str = env!("CARGO_BIN_EXE_communication-meta");
 
-fn run(program: &str, state: &Path, datom: &str) -> Output {
-    Command::new(program).arg(state).arg(datom).output().unwrap()
+/// The one datom of a one-shot call: the Place, whose State is `state`, paired
+/// with the input.
+fn placed(state: &Path, input: &str) -> String {
+    format!(
+        "{{ {{ «test» «{}» «{}» }} {input} }}",
+        state.with_file_name("run").display(),
+        state.display()
+    )
+}
+
+fn run(program: &str, state: &Path, input: &str) -> Output {
+    Command::new(program).arg(placed(state, input)).output().unwrap()
 }
 
 fn out(output: &Output) -> String {
@@ -29,6 +40,20 @@ fn configure(state: &Path, datom: &str) {
     let output = run(COMMUNICATION_META, state, datom);
     assert_eq!(out(&output), "Configured", "{datom}");
     assert_eq!(output.status.code(), Some(0));
+}
+
+/// The sending device's credentials and store, configured under the State.
+fn device_settings(state: &Path) -> [String; 2] {
+    [
+        format!("Configure.CredentialsPath.«{}»", state.join("sending/credentials.json").display()),
+        format!("Configure.StorePath.«{}»", state.join("sending/store").display()),
+    ]
+}
+
+fn configure_device(state: &Path) {
+    for datom in device_settings(state) {
+        configure(state, &datom);
+    }
 }
 
 #[test]
@@ -52,6 +77,18 @@ fn a_datom_that_does_not_read_exits_two_and_touches_nothing() {
 }
 
 #[test]
+fn an_input_without_its_place_exits_two() {
+    let output = Command::new(COMMUNICATION).arg("Unread.$utd").output().unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    let output = Command::new(COMMUNICATION_META).arg("Observe").output().unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    // The old form, a state directory then the input, is two arguments: refused.
+    let scratch = Scratch::new("two-arguments");
+    let output = Command::new(COMMUNICATION).arg(scratch.path()).arg("Unread.$utd").output().unwrap();
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
 fn configure_observe_open_say_and_hear_in_one_state() {
     let _one = one_stub_at_a_time();
     let scratch = Scratch::new("whole");
@@ -64,6 +101,7 @@ fn configure_observe_open_say_and_hear_in_one_state() {
     configure(&state, "Configure.RoomId.«#athena-communication-nexus:matrix.org»");
     configure(&state, "Configure.LivingUserId.«@li:matrix.org»");
     configure(&state, &format!("Configure.CommanderPath.«{}»", commander.program().display()));
+    configure_device(&state);
     configure(&state, "Configure.Communicator.{ Psyche core Fable }");
     configure(&state, &format!("Configure.FlowClientPath.«{}»", flow_client.program().display()));
 
@@ -71,6 +109,7 @@ fn configure_observe_open_say_and_hear_in_one_state() {
     assert_eq!(observed.status.code(), Some(0));
     assert!(out(&observed).starts_with("Observed."), "{}", out(&observed));
     assert!(out(&observed).contains("https://matrix.org"));
+    assert!(out(&observed).contains("sending/store"), "the store path is kept in the Memory");
 
     let opened = run(COMMUNICATION, &state, "Open.{ { Mind core Sol } «The reset rule» Text.«Reset.2 is published.» }");
     assert_eq!(out(&opened), "Opened.$root1", "{}", String::from_utf8_lossy(&opened.stderr));
@@ -136,11 +175,11 @@ fn a_commander_whose_caller_is_killed_keeps_the_state_locked_until_it_ends() {
     configure(&state, "Configure.Homeserver.«h»");
     configure(&state, "Configure.RoomId.«!r:h»");
     configure(&state, &format!("Configure.CommanderPath.«{}»", commander.program().display()));
+    configure_device(&state);
     let stub = scratch.path().join("stub");
 
     let mut caller = Command::new(COMMUNICATION)
-        .arg(&state)
-        .arg("Open.{ { Mind core Sol } «Subject» Text.«x» }")
+        .arg(placed(&state, "Open.{ { Mind core Sol } «Subject» Text.«x» }"))
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -175,6 +214,7 @@ fn a_killed_commander_is_answered_unobserved_typed() {
     configure(&state, "Configure.Homeserver.«https://matrix.org»");
     configure(&state, "Configure.RoomId.«#athena-communication-nexus:matrix.org»");
     configure(&state, &format!("Configure.CommanderPath.«{}»", commander.program().display()));
+    configure_device(&state);
 
     let opened = run(COMMUNICATION, &state, "Open.{ { Mind core Sol } «Subject» Text.«Root.» }");
     assert_eq!(out(&opened), "Opened.$root1", "{}", String::from_utf8_lossy(&opened.stderr));
@@ -192,7 +232,7 @@ fn a_typed_input_runs_as_its_datom_does() {
     let state = scratch.path().join("state");
     // Unconfigured: the notice is refused the same way by both routes.
     let typed = OneShot::new(&state).ordinary_input(Input::Unread(EventId("$utd".into()))).unwrap();
-    let text = OneShot::new(&state).ordinary("Unread.$utd").unwrap();
+    let text = OneShot::ordinary(&placed(&state, "Unread.$utd")).unwrap();
     assert_eq!(typed, text);
     assert_eq!(typed.text, "Refused.Unconfigured");
     assert!(typed.refused);
@@ -204,20 +244,22 @@ fn two_calls_at_once_each_see_the_other_whole() {
     let scratch = Scratch::new("concurrent");
     let state = scratch.path().join("state");
     let commander = Stub::new(&scratch, "sleep 1\nprintf '%s\\n' '{\"event_id\":\"$e\"}'");
+    let [credentials, store] = device_settings(&state);
     for datom in [
         "Configure.Homeserver.«h»",
         "Configure.RoomId.«!r:h»",
         &format!("Configure.CommanderPath.«{}»", commander.program().display()),
+        &credentials,
+        &store,
     ] {
-        let one_shot = OneShot::new(&state);
-        assert_eq!(one_shot.meta(datom).unwrap().text, "Configured");
+        assert_eq!(OneShot::meta(&placed(&state, datom)).unwrap().text, "Configured");
     }
     let handles: Vec<_> = (0..4)
         .map(|number| {
             let state = state.clone();
             std::thread::spawn(move || {
                 let datom = format!("Open.{{ {{ Mind core Sol }} «Subject {number}» Text.«x» }}");
-                OneShot::new(&state).ordinary(&datom).unwrap().text
+                OneShot::ordinary(&placed(&state, &datom)).unwrap().text
             })
         })
         .collect();
@@ -254,6 +296,7 @@ printf '%s\n' '{"event_id":"$notice","room_id":"!r"}'"#,
     configure(&state, "Configure.Homeserver.«https://matrix.org»");
     configure(&state, "Configure.RoomId.«#athena-communication-nexus:matrix.org»");
     configure(&state, &format!("Configure.CommanderPath.«{}»", commander.program().display()));
+    configure_device(&state);
     configure(&state, "Configure.Communicator.{ Psyche core Fable }");
     configure(&state, &format!("Configure.FlowClientPath.«{}»", flow_client.program().display()));
     let notice = || FileMemory::new(state.join("memory")).recall().unwrap().notice;
