@@ -7,7 +7,7 @@ use messenger_core::{
         About, Announcing_Data, Deliver_Data, Delivery_Data, Emission, PostInThread_Data,
         PostRoot_Data, PostUnreadable_Data, Posting_Data, Rooting_Data,
     },
-    memory::{Notice, State},
+    memory::{self, Notice, State},
     operation::{
         Configuring_Data, Observing_Data, Operation, Operation_Hearing_Data,
         Operation_Opening_Data, Operation_Saying_Data, Outcome, Outcome_Hearing_Data,
@@ -107,6 +107,10 @@ impl Default for Fixture {
                     state: State {
                         thread_vector: Vec::new(),
                         notice: Notice::Quiet,
+                        hearing: memory::Hearing {
+                            since_option: None,
+                            admitted_vector: Vec::new(),
+                        },
                         configuration: Configuration {
                             homeserver_option: Some(Homeserver("http://127.0.0.1".into())),
                             room_id_option: Some(RoomId("!isolated:fixture.invalid".into())),

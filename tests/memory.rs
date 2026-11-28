@@ -4,8 +4,8 @@ mod support;
 
 use communication_commander::FileMemory;
 use messenger_core::{
-    CommanderPath, Configuration, CredentialsPath, StorePath, Homeserver, Refusal, RoomId, Subject, Thread, ThreadId,
-    memory::{Notice, State},
+    CommanderPath, Configuration, CredentialsPath, EventId, StorePath, Homeserver, Refusal, RoomId, Subject, Thread, ThreadId,
+    memory::{Admission, Admitted, Hearing, Notice, Since, State},
     operations::Remembering,
 };
 use support::Scratch;
@@ -36,6 +36,13 @@ fn state() -> State {
             store_path_option: Some(StorePath("/state/sending/store".into())),
         },
         notice: Notice::Announced,
+        hearing: Hearing {
+            since_option: Some(Since(1_700_000_000_000)),
+            admitted_vector: vec![Admitted {
+                admission: Admission::Unread,
+                event_id: EventId("$utd:matrix.org".into()),
+            }],
+        },
     }
 }
 
@@ -63,6 +70,8 @@ fn a_memory_nothing_was_kept_in_is_blank() {
     assert_eq!(recalled.notice, Notice::Quiet);
     assert_eq!(recalled.configuration.homeserver_option, None);
     assert_eq!(recalled.configuration.commander_path_option, None);
+    assert_eq!(recalled.hearing.since_option, None);
+    assert!(recalled.hearing.admitted_vector.is_empty());
 }
 
 #[test]

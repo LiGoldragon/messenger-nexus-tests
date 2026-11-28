@@ -326,3 +326,40 @@ printf '%s\n' '{"event_id":"$notice","room_id":"!r"}'"#,
     assert_eq!(posts(), 2);
     assert_eq!(notice(), Notice::Announced);
 }
+
+/// What the Nexus remembers of hearing is in the Memory alone: an event the
+/// hearing translator admits runs once, is remembered once accepted, and a
+/// refused one is not remembered.
+#[test]
+fn an_admitted_event_runs_once_and_is_remembered_in_the_memory() {
+    use communication_commander::Admitting;
+    use messenger_core::{
+        EventId,
+        memory::{Admission, Admitted, Since},
+        signal::Input,
+    };
+    let _one = one_stub_at_a_time();
+    let scratch = Scratch::new("admit");
+    let state = scratch.path().join("state");
+    let unread = Admitted { admission: Admission::Unread, event_id: EventId("$utd".into()) };
+    let input = || Input::Unread(EventId("$utd".into()));
+
+    // Unconfigured: refused, and not remembered.
+    let refused = OneShot::new(&state).admit(unread.clone(), input()).unwrap();
+    assert!(matches!(refused, Admitting::Answered(ref answer) if answer.refused), "{refused:?}");
+    assert!(OneShot::new(&state).hearing().unwrap().admitted_vector.is_empty());
+
+    let commander = Stub::new(&scratch, r#"printf '%s\n' '{"event_id":"$notice"}'"#);
+    configure(&state, "Configure.Homeserver.«h»");
+    configure(&state, "Configure.RoomId.«!r:h»");
+    configure(&state, &format!("Configure.CommanderPath.«{}»", commander.program().display()));
+    configure_device(&state);
+    let accepted = OneShot::new(&state).admit(unread.clone(), input()).unwrap();
+    assert!(matches!(accepted, Admitting::Answered(ref answer) if answer.text == "UnreadAccepted"), "{accepted:?}");
+    assert_eq!(OneShot::new(&state).admit(unread.clone(), input()).unwrap(), Admitting::AlreadyAdmitted);
+    assert_eq!(commander.runs(), 1, "an event admitted already runs nothing");
+    assert_eq!(OneShot::new(&state).hearing().unwrap().admitted_vector, vec![unread]);
+
+    OneShot::new(&state).begin_hearing(Since(42)).unwrap();
+    assert_eq!(OneShot::new(&state).hearing().unwrap().since_option, Some(Since(42)));
+}
