@@ -3,8 +3,8 @@ use messenger_core::{
     Configuration, Content, CredentialPath, CryptoStorePath, FlowClientPath, Homeserver,
     LivingUserId, MatrixFailure, Reason, Refusal, RoomId, Subject, Text, ThreadId,
     emission::{
-        Deliver_Data, Delivery_Data, Emission, PostInThread_Data, PostRoot_Data, Posting_Data,
-        Rooting_Data,
+        About, Deliver_Data, Delivery_Data, Emission, PostInThread_Data, PostRoot_Data,
+        Posting_Data, Rooting_Data,
     },
     memory::State,
     meta_signal::Setting,
@@ -160,7 +160,7 @@ async fn thread_heard_uses_owner_subject_and_verbatim_text() {
         fixture.messenger.emission.seen,
         vec![Emission::Deliver(Deliver_Data {
             address: fixture.opener,
-            subject: Subject("A subject".into()),
+            about: About::Subject(Subject("A subject".into())),
             text,
         })]
     );
@@ -182,7 +182,7 @@ async fn room_level_heard_uses_configured_communicator() {
         fixture.messenger.emission.seen,
         vec![Emission::Deliver(Deliver_Data {
             address: configuration.address_option.unwrap(),
-            subject: Subject(configuration.room_id_option.unwrap().0),
+            about: About::Outside,
             text: Text("new subject".into()),
         })]
     );
@@ -337,25 +337,17 @@ async fn changing_communicator_changes_room_destination_but_keeps_thread_owner()
             Outcome_Hearing_Data::Delivered
         );
     }
-    let room = fixture
-        .messenger
-        .memory
-        .state
-        .configuration
-        .room_id_option
-        .clone()
-        .unwrap();
     assert_eq!(
         fixture.messenger.emission.seen,
         vec![
             Emission::Deliver(Deliver_Data {
                 address: communicator,
-                subject: Subject(room.0),
+                about: About::Outside,
                 text: Text("words".into()),
             }),
             Emission::Deliver(Deliver_Data {
                 address: fixture.opener,
-                subject: Subject("Existing subject".into()),
+                about: About::Subject(Subject("Existing subject".into())),
                 text: Text("words".into()),
             }),
         ]
