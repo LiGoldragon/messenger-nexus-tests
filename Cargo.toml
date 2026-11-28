@@ -6,10 +6,14 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/LiGoldragon/messenger-nexus-tests"
 publish = false
 
+[features]
+default = []
+datom = ["messenger-core/datom", "flow/datom"]
+
 [dependencies]
 messenger-core = { git = "https://github.com/LiGoldragon/messenger-nexus", rev = "23d62d5d0a85c17382665d5b5fe8265c8446cae8", default-features = false }
 flow = { package = "flow-ethos", git = "https://github.com/LiGoldragon/flow", rev = "5c61d66648a17a218147f3ec11dd995847c8303d", default-features = false }
-tokio = { version = "1.53.1", features = ["macros", "rt", "io-util"] }
+tokio = { version = "1.53.1", default-features = false, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time", "tracing"] }
 
 [lints.rust]
 unsafe_code = "forbid"
