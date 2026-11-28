@@ -8,8 +8,8 @@ use std::{
     process::{Command, Output},
 };
 
-use communication_commander::{FileMemory, OneShot};
-use messenger_core::operations::Remembering;
+use communication_commander::{FileMemory, OneShot, commander::UNREADABLE_NOTICE};
+use messenger_core::{memory::Notice, operations::Remembering};
 use support::{Scratch, Stub, one_stub_at_a_time};
 
 const COMMUNICATION: &str = env!("CARGO_BIN_EXE_communication");
@@ -132,4 +132,59 @@ fn two_calls_at_once_each_see_the_other_whole() {
     // The memory kept every opening: none was lost to another's write.
     let kept = FileMemory::new(state.join("memory")).recall().unwrap();
     assert_eq!(kept.thread_vector.len(), 4);
+}
+
+/// The one-notice rule, as a person meets it through the command: the first
+/// Unread posts one room-level notice, every further Unread is withheld until
+/// a message has next been Heard, and the Unread after that posts again.
+#[test]
+fn unread_posts_one_notice_until_a_message_is_next_heard() {
+    let _one = one_stub_at_a_time();
+    let scratch = Scratch::new("one-notice");
+    let state = scratch.path().join("state");
+    // Each run of the commander adds one line to `posts` beside it.
+    let commander = Stub::new(
+        &scratch,
+        r#"echo posted >> "$here/posts"
+printf '%s\n' '{"event_id":"$notice","room_id":"!r"}'"#,
+    );
+    let posts = || {
+        std::fs::read_to_string(commander.program().with_file_name("posts"))
+            .map(|text| text.lines().count())
+            .unwrap_or(0)
+    };
+    let flow_scratch = Scratch::new("one-notice-flow");
+    let flow_client = Stub::new(&flow_scratch, "echo 'SendAccepted.{ m2x9 0 Queued }'");
+
+    configure(&state, "Configure.Homeserver.«https://matrix.org»");
+    configure(&state, "Configure.RoomId.«#athena-communication-nexus:matrix.org»");
+    configure(&state, &format!("Configure.CommanderPath.«{}»", commander.program().display()));
+    configure(&state, "Configure.Communicator.{ Psyche core Fable }");
+    configure(&state, &format!("Configure.FlowClientPath.«{}»", flow_client.program().display()));
+    let notice = || FileMemory::new(state.join("memory")).recall().unwrap().notice;
+
+    let first = run(COMMUNICATION, &state, "Unread");
+    assert_eq!(out(&first), "UnreadAccepted", "{}", String::from_utf8_lossy(&first.stderr));
+    assert_eq!(first.status.code(), Some(0));
+    assert_eq!(posts(), 1);
+    assert!(commander.argv().unwrap().contains(&UNREADABLE_NOTICE.to_owned()));
+    assert_eq!(notice(), Notice::Announced);
+
+    for _ in 0..2 {
+        let withheld = run(COMMUNICATION, &state, "Unread");
+        assert_eq!(out(&withheld), "UnreadAccepted");
+        assert_eq!(withheld.status.code(), Some(0));
+    }
+    assert_eq!(posts(), 1, "a withheld Unread calls the commander not at all");
+    assert_eq!(notice(), Notice::Announced);
+
+    let heard = run(COMMUNICATION, &state, "Heard.{ None Text.«Can you read this?» }");
+    assert_eq!(out(&heard), "HeardAccepted", "{}", String::from_utf8_lossy(&heard.stderr));
+    assert_eq!(notice(), Notice::Quiet);
+    assert_eq!(posts(), 1, "a Heard posts nothing to the room");
+
+    let again = run(COMMUNICATION, &state, "Unread");
+    assert_eq!(out(&again), "UnreadAccepted");
+    assert_eq!(posts(), 2);
+    assert_eq!(notice(), Notice::Announced);
 }
