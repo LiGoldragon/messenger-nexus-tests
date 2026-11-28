@@ -162,6 +162,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2"
 
 [[package]]
+name = "log"
+version = "0.4.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
+
+[[package]]
 name = "messenger-core"
 version = "0.1.0"
 source = "git+https://github.com/LiGoldragon/messenger-nexus?rev=23d62d5d0a85c17382665d5b5fe8265c8446cae8#23d62d5d0a85c17382665d5b5fe8265c8446cae8"
@@ -177,6 +183,7 @@ version = "0.1.0"
 dependencies = [
  "flow-ethos",
  "messenger-core",
+ "mio",
  "tokio",
 ]
 
@@ -187,6 +194,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4b18443e9c262bfe8fa82f51666e2642c53393f7e5c27b3e1aeab922cff5b9d8"
 dependencies = [
  "libc",
+ "log",
  "wasi",
  "windows-sys",
 ]
