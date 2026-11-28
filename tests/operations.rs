@@ -12,6 +12,7 @@ use messenger_core::{
         Operation_Opening_Data, Operation_Saying_Data, Outcome, Outcome_Hearing_Data,
         Outcome_Opening_Data, Outcome_Saying_Data, Unreadable_Data,
     },
+    signal::Output,
     operations::{
         Attempting, Configuring, Emitting, Hearing, Messenger, Opening, Remembering, Saying,
         Unreading,
@@ -122,9 +123,9 @@ impl Default for Fixture {
                 emission: RecordingEmission {
                     seen: Vec::new(),
                     rooting: Rooting_Data::Rooted(ThreadId("$root".into())),
-                    posting: Posting_Data::Posted,
+                    posting: Posting_Data::Posted(EventId("$said".into())),
                     delivery: Delivery_Data::Delivered,
-                    announcing: Announcing_Data::Posted,
+                    announcing: Announcing_Data::Posted(EventId("$notice".into())),
                 },
             },
         }
@@ -324,6 +325,55 @@ async fn observation_failure_keeps_its_own_attempt_kind() {
 }
 
 #[tokio::test]
+async fn saying_answers_the_event_id_of_its_post_in_the_thread() {
+    let mut fixture = Fixture::default();
+    fixture
+        .messenger
+        .open(Operation_Opening_Data {
+            address: fixture.opener.clone(),
+            subject: Subject("Subject".into()),
+            content: Content::Text(Text("root".into())),
+        })
+        .await;
+    let said = fixture
+        .messenger
+        .say(Operation_Saying_Data {
+            thread_id: ThreadId("$root".into()),
+            content: Content::Text(Text("reply".into())),
+        })
+        .await;
+    assert_eq!(said, Outcome_Saying_Data::Said(EventId("$said".into())));
+    assert_eq!(
+        Output::try_from(Outcome::Saying(said)),
+        Ok(Output::Said(EventId("$said".into())))
+    );
+}
+
+#[tokio::test]
+async fn an_unobserved_post_in_the_thread_is_refused_typed() {
+    let mut fixture = Fixture::default();
+    fixture
+        .messenger
+        .open(Operation_Opening_Data {
+            address: fixture.opener.clone(),
+            subject: Subject("Subject".into()),
+            content: Content::Text(Text("root".into())),
+        })
+        .await;
+    fixture.messenger.emission.posting = Posting_Data::Unposted(MatrixFailure::Unobserved);
+    assert_eq!(
+        fixture
+            .messenger
+            .say(Operation_Saying_Data {
+                thread_id: ThreadId("$root".into()),
+                content: Content::Text(Text("reply".into())),
+            })
+            .await,
+        Outcome_Saying_Data::Refused(Refusal::MatrixFailure(MatrixFailure::Unobserved))
+    );
+}
+
+#[tokio::test]
 async fn saying_to_unknown_root_does_not_post() {
     let mut fixture = Fixture::default();
     let result = fixture
@@ -416,7 +466,7 @@ async fn first_unread_announces_once_and_emits_one_post() {
     let mut fixture = Fixture::default();
     assert_eq!(
         fixture.messenger.unread(EventId("$utd".into())).await,
-        Unreadable_Data::Announced
+        Unreadable_Data::Announced(EventId("$notice".into()))
     );
     assert_eq!(
         fixture.messenger.emission.seen,
@@ -455,7 +505,7 @@ async fn an_admitted_heard_lifts_the_rule_so_the_next_unread_announces_again() {
     fixture.messenger.emission.seen.clear();
     assert_eq!(
         fixture.messenger.attempt(Operation::Unread(EventId("$utd".into()))).await,
-        Outcome::Unreadable(Unreadable_Data::Announced)
+        Outcome::Unreadable(Unreadable_Data::Announced(EventId("$notice".into())))
     );
     assert_eq!(
         fixture.messenger.emission.seen,
@@ -489,10 +539,10 @@ async fn an_unposted_notice_is_not_recorded_so_the_next_unread_tries_again() {
         Unreadable_Data::Refused(Refusal::MatrixFailure(MatrixFailure::Forbidden))
     );
     assert_eq!(fixture.messenger.memory.state.notice, Notice::Quiet);
-    fixture.messenger.emission.announcing = Announcing_Data::Posted;
+    fixture.messenger.emission.announcing = Announcing_Data::Posted(EventId("$notice".into()));
     assert_eq!(
         fixture.messenger.unread(EventId("$utd".into())).await,
-        Unreadable_Data::Announced
+        Unreadable_Data::Announced(EventId("$notice".into()))
     );
     assert_eq!(fixture.messenger.emission.seen.len(), 2);
 }

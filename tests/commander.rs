@@ -9,12 +9,12 @@ use std::path::Path;
 use communication_commander::{
     Commander, FlowClient, StateDirectory,
     commander::{
-        ImageType, MAY_HAVE_POSTED, UNREADABLE_NOTICE, Upload, event_id, root_text, thread_event,
+        ImageType, UNREADABLE_NOTICE, Upload, event_id, root_text, thread_event,
     },
     one_shot::block_on,
 };
 use messenger_core::{
-    Content, ExitStatus, FilePath, FlowFailure, FlowClientPath, MatrixFailure, Subject, Text,
+    Content, EventId, ExitStatus, FilePath, FlowFailure, FlowClientPath, MatrixFailure, Subject, Text,
     ThreadId,
     emission::{
         About, Announcing_Data, Deliver_Data, Delivery_Data, PostInThread_Data, PostRoot_Data,
@@ -96,7 +96,7 @@ fn post_in_thread_sends_the_thread_event_as_escaped_json_on_standard_input() {
         thread_id: ThreadId("$root:matrix.org".into()),
         content: text(words),
     }));
-    assert_eq!(posted, Posting_Data::Posted);
+    assert_eq!(posted, Posting_Data::Posted(EventId("$x".into())));
     assert_eq!(
         stub.argv().unwrap(),
         expected(&["-e", "-", "--print-event-id", "-o", "json"])
@@ -121,15 +121,31 @@ fn post_in_thread_sends_the_thread_event_as_escaped_json_on_standard_input() {
 }
 
 #[test]
-fn post_unreadable_posts_the_notice_at_room_level() {
+fn post_unreadable_posts_the_notice_at_room_level_and_returns_its_event_id() {
     let _one = one_stub_at_a_time();
     let scratch = Scratch::new("unreadable");
-    let stub = Stub::new(&scratch, "exit 0");
+    let stub = Stub::new(&scratch, EVENT_LINE);
     let announced = block_on(commander().post_unreadable(PostUnreadable_Data {
         channel: channel(&stub.program()),
     }));
-    assert_eq!(announced, Announcing_Data::Posted);
-    assert_eq!(stub.argv().unwrap(), expected(&["-m", UNREADABLE_NOTICE]));
+    assert_eq!(announced, Announcing_Data::Posted(EventId("$x".into())));
+    assert_eq!(
+        stub.argv().unwrap(),
+        expected(&["-m", UNREADABLE_NOTICE, "--print-event-id", "-o", "json"])
+    );
+}
+
+#[test]
+fn a_notice_that_prints_no_event_id_or_is_killed_is_unobserved() {
+    let _one = one_stub_at_a_time();
+    for (name, body) in [("unreadable-silent", "exit 0"), ("unreadable-killed", "kill -9 $$")] {
+        let scratch = Scratch::new(name);
+        let stub = Stub::new(&scratch, body);
+        let announced = block_on(commander().post_unreadable(PostUnreadable_Data {
+            channel: channel(&stub.program()),
+        }));
+        assert_eq!(announced, Announcing_Data::Unposted(MatrixFailure::Unobserved), "{name}");
+    }
 }
 
 #[test]
@@ -160,30 +176,31 @@ fn exit_one_is_a_matrix_failure_with_its_status_and_its_words() {
     };
     assert!(other(&failure).contains("status 1"), "{failure:?}");
     assert!(other(&failure).contains("E150: no room"), "{failure:?}");
-    assert!(!other(&failure).contains(MAY_HAVE_POSTED), "{failure:?}");
 }
 
 #[test]
-fn a_commander_killed_by_a_signal_may_have_posted() {
+fn a_commander_killed_by_a_signal_is_unobserved() {
     let _one = one_stub_at_a_time();
     let scratch = Scratch::new("killed");
     let (_, rooted) = root(&scratch, "kill -9 $$", "x");
-    let Rooting_Data::Unrooted(failure) = rooted else {
-        panic!("expected Unrooted, found {rooted:?}");
-    };
-    assert!(other(&failure).contains(MAY_HAVE_POSTED), "{failure:?}");
-    assert!(other(&failure).contains("signal 9"), "{failure:?}");
+    assert_eq!(rooted, Rooting_Data::Unrooted(MatrixFailure::Unobserved));
+
+    let scratch = Scratch::new("killed-thread");
+    let stub = Stub::new(&scratch, "kill -9 $$");
+    let posted = block_on(commander().post_in_thread(PostInThread_Data {
+        channel: channel(&stub.program()),
+        thread_id: ThreadId("$root".into()),
+        content: text("x"),
+    }));
+    assert_eq!(posted, Posting_Data::Unposted(MatrixFailure::Unobserved));
 }
 
 #[test]
-fn an_exit_without_an_event_id_may_have_posted() {
+fn an_exit_without_an_event_id_is_unobserved() {
     let _one = one_stub_at_a_time();
     let scratch = Scratch::new("no-event");
     let (_, rooted) = root(&scratch, "echo 'nothing to see'", "x");
-    let Rooting_Data::Unrooted(failure) = rooted else {
-        panic!("expected Unrooted, found {rooted:?}");
-    };
-    assert!(other(&failure).contains(MAY_HAVE_POSTED), "{failure:?}");
+    assert_eq!(rooted, Rooting_Data::Unrooted(MatrixFailure::Unobserved));
 
     let scratch = Scratch::new("no-event-thread");
     let stub = Stub::new(&scratch, "exit 0");
@@ -192,10 +209,7 @@ fn an_exit_without_an_event_id_may_have_posted() {
         thread_id: ThreadId("$root".into()),
         content: text("x"),
     }));
-    let Posting_Data::Unposted(failure) = posted else {
-        panic!("expected Unposted, found {posted:?}");
-    };
-    assert!(other(&failure).contains(MAY_HAVE_POSTED), "{failure:?}");
+    assert_eq!(posted, Posting_Data::Unposted(MatrixFailure::Unobserved));
 }
 
 #[test]
@@ -289,7 +303,7 @@ fn an_image_in_a_thread_is_an_encrypted_upload_then_an_image_event_with_the_thre
         thread_id: ThreadId("$root:matrix.org".into()),
         content: Content::Image(FilePath(path.clone())),
     }));
-    assert_eq!(posted, Posting_Data::Posted);
+    assert_eq!(posted, Posting_Data::Posted(EventId("$x".into())));
     assert_eq!(stub.runs(), 2);
     assert_eq!(stub.argv_of(1).unwrap(), upload_words(&path));
     assert_eq!(
@@ -330,7 +344,6 @@ fn an_upload_without_its_uri_and_keys_posts_nothing() {
         panic!("expected Unposted, found {posted:?}");
     };
     assert!(other(&failure).contains("no content URI"), "{failure:?}");
-    assert!(!other(&failure).contains(MAY_HAVE_POSTED), "{failure:?}");
     assert_eq!(stub.runs(), 1, "no event was posted after the upload");
 }
 

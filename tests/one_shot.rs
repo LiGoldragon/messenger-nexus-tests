@@ -83,7 +83,8 @@ fn configure_observe_open_say_and_hear_in_one_state() {
     ]);
 
     let said = run(COMMUNICATION, &state, "Say.{ $root1 Text.«Landed.» }");
-    assert_eq!(out(&said), "Said", "{}", String::from_utf8_lossy(&said.stderr));
+    // The stub prints the one event id for every post: Said carries it.
+    assert_eq!(out(&said), "Said.$root1", "{}", String::from_utf8_lossy(&said.stderr));
     let thread_event: serde_json::Value = serde_json::from_str(&commander.stdin()).unwrap();
     assert_eq!(thread_event["content"]["body"], "Landed.");
 
@@ -107,6 +108,29 @@ fn configure_observe_open_say_and_hear_in_one_state() {
 
     assert!(state.join("memory").exists());
     assert!(state.join("lock").exists());
+}
+
+#[test]
+fn a_killed_commander_is_answered_unobserved_typed() {
+    let _one = one_stub_at_a_time();
+    let scratch = Scratch::new("unobserved");
+    let state = scratch.path().join("state");
+    // The first run posts the root; every later run is killed by a signal.
+    let commander = Stub::new(
+        &scratch,
+        r#"if [ "$run" = 1 ]; then printf '%s\n' '{"event_id":"$root1","room_id":"!r"}'; else kill -9 $$; fi"#,
+    );
+    configure(&state, "Configure.Homeserver.«https://matrix.org»");
+    configure(&state, "Configure.RoomId.«#athena-communication-nexus:matrix.org»");
+    configure(&state, &format!("Configure.CommanderPath.«{}»", commander.program().display()));
+
+    let opened = run(COMMUNICATION, &state, "Open.{ { Mind core Sol } «Subject» Text.«Root.» }");
+    assert_eq!(out(&opened), "Opened.$root1", "{}", String::from_utf8_lossy(&opened.stderr));
+
+    let said = run(COMMUNICATION, &state, "Say.{ $root1 Text.«Lost?» }");
+    assert_eq!(out(&said), "Refused.MatrixFailure.Unobserved", "{}", String::from_utf8_lossy(&said.stderr));
+    assert_eq!(said.status.code(), Some(1));
+    assert_eq!(commander.runs(), 2);
 }
 
 #[test]
