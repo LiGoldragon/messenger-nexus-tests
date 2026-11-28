@@ -1,10 +1,10 @@
 use flow::{Address, Aspect, Model, Topic};
 use messenger_core::{
-    Configuration, Content, CredentialPath, CryptoStorePath, FlowClientPath, Homeserver,
+    Channel, CommanderPath, Configuration, Content, FlowClientPath, Homeserver,
     LivingUserId, MatrixFailure, Reason, Refusal, RoomId, Setting, Subject, Text, ThreadId,
     emission::{
         About, Announcing_Data, Deliver_Data, Delivery_Data, Emission, PostInThread_Data,
-        PostRoot_Data, PostUnreadable, Posting_Data, Rooting_Data,
+        PostRoot_Data, PostUnreadable_Data, Posting_Data, Rooting_Data,
     },
     memory::{Notice, State},
     operation::{
@@ -17,6 +17,19 @@ use messenger_core::{
         Unreading,
     },
 };
+
+/// The channel the fixture's configuration gives: what every room emission carries.
+fn fixture_channel() -> Channel {
+    Channel {
+        homeserver: Homeserver("http://127.0.0.1".into()),
+        room_id: RoomId("!isolated:fixture.invalid".into()),
+        commander_path: CommanderPath("/fixture/matrix-commander".into()),
+    }
+}
+
+fn fixture_flow_client_path() -> FlowClientPath {
+    FlowClientPath("/fixture/flow".into())
+}
 
 struct CellMemory {
     state: State,
@@ -61,7 +74,7 @@ impl Emitting for RecordingEmission {
         self.seen.push(Emission::Deliver(request));
         self.delivery.clone()
     }
-    async fn post_unreadable(&mut self, request: PostUnreadable) -> Announcing_Data {
+    async fn post_unreadable(&mut self, request: PostUnreadable_Data) -> Announcing_Data {
         self.seen.push(Emission::PostUnreadable(request));
         self.announcing.clone()
     }
@@ -96,9 +109,8 @@ impl Default for Fixture {
                             living_user_id_option: Some(LivingUserId(
                                 "@living:fixture.invalid".into(),
                             )),
-                            credential_path_option: Some(CredentialPath("/fixture/session".into())),
-                            crypto_store_path_option: Some(CryptoStorePath(
-                                "/fixture/crypto".into(),
+                            commander_path_option: Some(CommanderPath(
+                                "/fixture/matrix-commander".into(),
                             )),
                             address_option: Some(communicator),
                             flow_client_path_option: Some(FlowClientPath("/fixture/flow".into())),
@@ -139,7 +151,14 @@ async fn open_records_root_subject_and_explicit_owner() {
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].address, fixture.opener);
     assert_eq!(records[0].subject, subject);
-    assert_eq!(fixture.messenger.emission.seen.len(), 1);
+    assert_eq!(
+        fixture.messenger.emission.seen,
+        vec![Emission::PostRoot(PostRoot_Data {
+            channel: fixture_channel(),
+            subject,
+            content: Content::Text(Text("opening".into())),
+        })]
+    );
 }
 
 #[tokio::test]
@@ -166,6 +185,7 @@ async fn thread_heard_uses_owner_subject_and_verbatim_text() {
     assert_eq!(
         fixture.messenger.emission.seen,
         vec![Emission::Deliver(Deliver_Data {
+            flow_client_path: fixture_flow_client_path(),
             address: fixture.opener,
             about: About::Subject(Subject("A subject".into())),
             text,
@@ -188,6 +208,7 @@ async fn room_level_heard_uses_configured_communicator() {
     assert_eq!(
         fixture.messenger.emission.seen,
         vec![Emission::Deliver(Deliver_Data {
+            flow_client_path: fixture_flow_client_path(),
             address: configuration.address_option.unwrap(),
             about: About::Outside,
             text: Text("new subject".into()),
@@ -348,11 +369,13 @@ async fn changing_communicator_changes_room_destination_but_keeps_thread_owner()
         fixture.messenger.emission.seen,
         vec![
             Emission::Deliver(Deliver_Data {
+                flow_client_path: fixture_flow_client_path(),
                 address: communicator,
                 about: About::Outside,
                 text: Text("words".into()),
             }),
             Emission::Deliver(Deliver_Data {
+                flow_client_path: fixture_flow_client_path(),
                 address: fixture.opener,
                 about: About::Subject(Subject("Existing subject".into())),
                 text: Text("words".into()),
@@ -387,7 +410,7 @@ async fn first_unread_announces_once_and_emits_one_post() {
     );
     assert_eq!(
         fixture.messenger.emission.seen,
-        vec![Emission::PostUnreadable(PostUnreadable {})]
+        vec![Emission::PostUnreadable(PostUnreadable_Data { channel: fixture_channel() })]
     );
     assert_eq!(fixture.messenger.memory.state.notice, Notice::Announced);
 }
@@ -426,7 +449,7 @@ async fn an_admitted_heard_lifts_the_rule_so_the_next_unread_announces_again() {
     );
     assert_eq!(
         fixture.messenger.emission.seen,
-        vec![Emission::PostUnreadable(PostUnreadable {})]
+        vec![Emission::PostUnreadable(PostUnreadable_Data { channel: fixture_channel() })]
     );
 }
 

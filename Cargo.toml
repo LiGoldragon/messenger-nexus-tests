@@ -11,7 +11,7 @@ default = []
 datom = ["messenger-core/datom", "flow/datom"]
 
 [dependencies]
-messenger-core = { git = "https://github.com/LiGoldragon/messenger-nexus", rev = "0efb2aa8f4b2d57d545f942618a5651ccb4057f6", default-features = false }
+messenger-core = { git = "https://github.com/LiGoldragon/messenger-nexus", rev = "557e81d6ecb7842775fa2a7dee299297bf6f89a4", default-features = false }
 flow = { package = "flow-ethos", git = "https://github.com/LiGoldragon/flow", rev = "5c61d66648a17a218147f3ec11dd995847c8303d", default-features = false }
 tokio = { version = "1.53.1", default-features = false, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time", "tracing"] }
 # The build base's crate feature set attaches mio's `log` edge, which the manifest carries.

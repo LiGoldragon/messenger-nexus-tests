@@ -170,7 +170,7 @@ checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
 [[package]]
 name = "messenger-core"
 version = "0.1.0"
-source = "git+https://github.com/LiGoldragon/messenger-nexus?rev=0efb2aa8f4b2d57d545f942618a5651ccb4057f6#0efb2aa8f4b2d57d545f942618a5651ccb4057f6"
+source = "git+https://github.com/LiGoldragon/messenger-nexus?rev=557e81d6ecb7842775fa2a7dee299297bf6f89a4#557e81d6ecb7842775fa2a7dee299297bf6f89a4"
 dependencies = [
  "datom-codec",
  "flow-ethos",
