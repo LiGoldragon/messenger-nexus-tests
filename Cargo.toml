@@ -11,12 +11,16 @@ default = []
 datom = ["messenger-core/datom", "flow/datom"]
 # The communication translator's tests: its binaries, built here from its
 # library, and the test targets that run them. It reads datoms, so datom is on.
-commander = ["datom", "dep:communication-commander", "dep:serde_json"]
+commander = ["datom", "dep:communication-commander", "dep:serde_json", "dep:signal-flow", "signal-flow/datom", "dep:datom-codec", "dep:protos"]
 
 [dependencies]
-messenger-core = { git = "https://github.com/LiGoldragon/messenger-nexus", rev = "27a9f861c8f357515ce65ff1be8c56ebfe48407a", default-features = false }
-communication-commander = { git = "https://github.com/LiGoldragon/messenger-nexus", rev = "27a9f861c8f357515ce65ff1be8c56ebfe48407a", optional = true }
-flow = { package = "flow-ethos", git = "https://github.com/LiGoldragon/flow", rev = "5c61d66648a17a218147f3ec11dd995847c8303d", default-features = false }
+messenger-core = { git = "https://github.com/LiGoldragon/messenger-nexus", rev = "d46bcd1c52a78baa6e4b04260bdaecbe816df6e6", default-features = false }
+communication-commander = { git = "https://github.com/LiGoldragon/messenger-nexus", rev = "d46bcd1c52a78baa6e4b04260bdaecbe816df6e6", optional = true }
+flow = { package = "flow-ethos", git = "https://github.com/LiGoldragon/flow", rev = "062ef9e1", default-features = false }
+# The Flow edge's replies are written by signal-flow, as the flow client prints them.
+signal-flow = { git = "https://github.com/LiGoldragon/signal-flow", rev = "5c858a1", default-features = false, optional = true }
+datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "09a0526", default-features = false, optional = true }
+protos = { git = "https://github.com/LiGoldragon/protos", rev = "c93b598", optional = true }
 serde_json = { version = "1.0.154", optional = true }
 tokio = { version = "1.53.1", default-features = false, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time", "tracing"] }
 # The build base's crate feature set attaches mio's `log` edge, which the manifest carries.

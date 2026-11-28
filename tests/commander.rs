@@ -23,6 +23,13 @@ use messenger_core::{
     },
     operations::Emitting,
 };
+use datom_codec::{Actualizing, Budget, Datomizable, Path as DatomPath, Potential};
+use protos::{Compactable, Protosizable, ReaderBudget};
+use signal_flow::{
+    Context, DeliveryCursor, Input, Output, RequestId, RetryCause, SendRequest, SendableMessage,
+    SendableRequest, SendableRequest_Living_Data, Verbatim, VisibleDeliveryState, VisibleRefusal,
+    VisibleSendAcceptance, VisibleSendFailure, VisibleSendFailureReason, VisibleSendReceipt,
+};
 use support::{ROOM, Scratch, Stub, channel, one_stub_at_a_time};
 
 const STATE: &str = "/state";
@@ -483,21 +490,74 @@ fn deliver_request(stub: &Stub, about: About) -> Deliver_Data {
     }
 }
 
+/// A signal-flow reply as the flow client prints it: the Output datomized and
+/// compacted, one line.
+fn printed(reply: &Output) -> String {
+    reply.datomize(DatomPath::new()).protosize().compact()
+}
+
+/// A stub flow client that prints the reply and exits 0.
+fn replying(scratch: &Scratch, reply: &Output) -> Stub {
+    Stub::new(scratch, &format!("printf '%s\\n' '{}'", printed(reply)))
+}
+
+fn acceptance(state: VisibleDeliveryState) -> VisibleSendAcceptance {
+    VisibleSendAcceptance {
+        request_id: RequestId("m2x9".into()),
+        delivery_cursor: DeliveryCursor(17),
+        visible_delivery_state: state,
+    }
+}
+
+fn accepted(state: VisibleDeliveryState) -> Output {
+    Output::SendAccepted(acceptance(state))
+}
+
+/// The argument the flow client is given, decoded as signal-flow's Input, as
+/// the flow client decodes it.
+fn decoded(argument: &str) -> Input {
+    let mut budget = Budget {
+        remaining: 65_536,
+        reader: ReaderBudget::try_from(65_536).unwrap(),
+        depth: 0,
+        maximum_depth: 1_024,
+    };
+    Potential::<Input>::from(argument).actualize(&mut budget).unwrap()
+}
+
+fn living(context: &str) -> Input {
+    Input::Send(SendRequest {
+        address: signal_flow::Address {
+            aspect: signal_flow::Aspect::Psyche,
+            topic: signal_flow::Topic("core".into()),
+            model: signal_flow::Model::Fable,
+        },
+        sendable_message: SendableMessage::MiddleAbrupt(SendableRequest::Living(
+            SendableRequest_Living_Data {
+                context: Context(context.into()),
+                verbatim: Verbatim("The answer \"yes\".".into()),
+            },
+        )),
+    })
+}
+
 #[test]
 fn deliver_runs_the_flow_client_with_a_middle_abrupt_living_message() {
     let _one = one_stub_at_a_time();
     let scratch = Scratch::new("deliver");
-    let stub = Stub::new(&scratch, "echo 'SendAccepted.{ m2x9 0 Queued }'");
+    let stub = replying(&scratch, &accepted(VisibleDeliveryState::Queued));
     let request = deliver_request(&stub, About::Subject(Subject("The reset rule".into())));
     let delivered = block_on(commander(&locked(&scratch)).deliver(request));
     assert_eq!(delivered, Delivery_Data::Delivered);
+    let argv = stub.argv().unwrap();
     assert_eq!(
-        stub.argv().unwrap(),
+        argv,
         vec![
             "Send.{ { Psyche core Fable } MiddleAbrupt.Living.{ «The reset rule» «The answer \"yes\".» } }"
                 .to_owned()
         ]
     );
+    assert_eq!(decoded(&argv[0]), living("The reset rule"));
 }
 
 #[test]
@@ -505,6 +565,7 @@ fn deliver_outside_any_thread_says_so_in_one_place() {
     let scratch = Scratch::new("outside");
     let stub = Stub::new(&scratch, "exit 0");
     let request = deliver_request(&stub, About::Outside);
+    assert_eq!(FlowClient::request(&request), living("outside any thread"));
     assert_eq!(
         FlowClient::argument(&request),
         "Send.{ { Psyche core Fable } MiddleAbrupt.Living.{ «outside any thread» «The answer \"yes\".» } }"
@@ -515,11 +576,12 @@ fn deliver_outside_any_thread_says_so_in_one_place() {
 fn deliver_maps_a_refusing_reply_and_an_exit_status() {
     let _one = one_stub_at_a_time();
     let scratch = Scratch::new("refused");
-    let stub = Stub::new(&scratch, "echo 'SendRefused.Unknown'");
+    let refusal = Output::SendRefused(VisibleRefusal::NotConfigured);
+    let stub = replying(&scratch, &refusal);
     let delivered = block_on(commander(&locked(&scratch)).deliver(deliver_request(&stub, About::Outside)));
     assert_eq!(
         delivered,
-        Delivery_Data::Undelivered(FlowFailure::Refused("SendRefused.Unknown".into()))
+        Delivery_Data::Undelivered(FlowFailure::Refused(printed(&refusal)))
     );
     let scratch = Scratch::new("exited");
     let stub = Stub::new(&scratch, "exit 3");
@@ -530,46 +592,71 @@ fn deliver_maps_a_refusing_reply_and_an_exit_status() {
     );
 }
 
-/// The Flow client's status-0 replies, each read as delivered, refused or
-/// unrecognised; none but an admitted, ongoing Send is delivered.
+/// The Flow client's status-0 replies, each decoded as signal-flow's Output
+/// and read as accepted, refused or unrecognised; none but an admitted,
+/// ongoing Send is accepted.
 #[test]
-fn a_flow_reply_is_read_by_its_heads() {
-    for (reply, read) in [
-        ("SendAccepted.{ m2x9 0 Queued }", Reply::Accepted),
-        ("SendAccepted.{ m2x9 17 Delivered }", Reply::Accepted),
-        ("SendAccepted.{ m2x9 17 Retryable.Unbound }", Reply::Accepted),
-        ("SendAccepted.{ m2x9 17 Failed.Locked }", Reply::Refused),
-        ("SendAccepted.{ m2x9 17 Withdrawn }", Reply::Refused),
-        ("SendRefused.Unknown", Reply::Refused),
-        ("Failed.Unadmitted.ReceiptUncertain", Reply::Refused),
-        ("", Reply::Unrecognised),
-        ("ok", Reply::Unrecognised),
-        ("SendAcceptedLater", Reply::Unrecognised),
-        ("FailedOver.{ }", Reply::Unrecognised),
-        ("SendAccepted", Reply::Unrecognised),
-        ("SendAccepted.{ m2x9 zero Queued }", Reply::Unrecognised),
-        ("SendAccepted.{ M2X9 0 Queued }", Reply::Unrecognised),
-        ("SendAccepted.{ m2x9 0 Sleeping }", Reply::Unrecognised),
-        ("SendAccepted.{ m2x9 0 Queued }\nSendRefused.Unknown", Reply::Unrecognised),
-    ] {
-        assert_eq!(Reply::read(reply), read, "{reply:?}");
+fn a_flow_reply_is_decoded_as_signal_flow_output() {
+    let ongoing = [
+        VisibleDeliveryState::Queued,
+        VisibleDeliveryState::Attempting,
+        VisibleDeliveryState::Retryable(RetryCause::HistoryAbsent),
+        VisibleDeliveryState::Uncertain,
+        VisibleDeliveryState::Delivered,
+        VisibleDeliveryState::Read,
+        VisibleDeliveryState::Archived,
+    ];
+    for state in ongoing {
+        let reply = accepted(state.clone());
+        assert_eq!(Reply::read(&printed(&reply)), Reply::Accepted(acceptance(state)), "{reply:?}");
+    }
+    let refusing = [
+        accepted(VisibleDeliveryState::Failed(VisibleRefusal::Locked)),
+        accepted(VisibleDeliveryState::Withdrawn),
+        accepted(VisibleDeliveryState::Abandoned),
+        Output::SendRefused(VisibleRefusal::Asleep),
+        Output::Failed(VisibleSendFailure::Unadmitted(VisibleSendFailureReason::ReceiptUncertain)),
+    ];
+    for reply in refusing {
+        assert_eq!(Reply::read(&printed(&reply)), Reply::Refused(Box::new(reply.clone())), "{reply:?}");
+    }
+    let queued = printed(&accepted(VisibleDeliveryState::Queued));
+    let unrecognised = [
+        String::new(),
+        "ok".into(),
+        "SendAccepted".into(),
+        "SendAcceptedLater".into(),
+        "SendAccepted.{ m2x9 zero Queued }".into(),
+        "SendAccepted.{ m2x9 0 Sleeping }".into(),
+        format!("{queued}\n{queued}"),
+        printed(&Output::Sent(VisibleSendReceipt(RequestId("m2x9".into())))),
+    ];
+    for reply in unrecognised {
+        assert_eq!(Reply::read(&reply), Reply::Unrecognised, "{reply:?}");
     }
 }
 
 #[test]
 fn deliver_reports_an_empty_or_unforeseen_reply_with_what_came_back() {
     let _one = one_stub_at_a_time();
+    let sent = Output::Sent(VisibleSendReceipt(RequestId("m2x9".into())));
+    let ended = accepted(VisibleDeliveryState::Failed(VisibleRefusal::Asleep));
     for (name, body, failure) in [
-        ("empty", "exit 0", FlowFailure::Unrecognised(String::new())),
-        ("unforeseen", "echo 'Sent.m2x9'", FlowFailure::Unrecognised("Sent.m2x9".into())),
+        ("empty", "exit 0".to_owned(), FlowFailure::Unrecognised(String::new())),
+        ("garbled", "echo 'SendAccepted.{'".to_owned(), FlowFailure::Unrecognised("SendAccepted.{".into())),
+        (
+            "unforeseen",
+            format!("printf '%s\\n' '{}'", printed(&sent)),
+            FlowFailure::Unrecognised(printed(&sent)),
+        ),
         (
             "ended",
-            "echo 'SendAccepted.{ m2x9 4 Failed.Asleep }'",
-            FlowFailure::Refused("SendAccepted.{ m2x9 4 Failed.Asleep }".into()),
+            format!("printf '%s\\n' '{}'", printed(&ended)),
+            FlowFailure::Refused(printed(&ended)),
         ),
     ] {
         let scratch = Scratch::new(name);
-        let stub = Stub::new(&scratch, body);
+        let stub = Stub::new(&scratch, &body);
         let delivered = block_on(commander(&locked(&scratch)).deliver(deliver_request(&stub, About::Outside)));
         assert_eq!(delivered, Delivery_Data::Undelivered(failure), "{name}");
     }
