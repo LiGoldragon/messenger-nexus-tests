@@ -73,3 +73,14 @@ fn a_file_that_is_not_a_memory_is_refused() {
         Err(Refusal::Memory(_))
     ));
 }
+
+#[test]
+fn the_memory_file_is_its_owners_alone() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new("memory-mode");
+    let path = scratch.path().join("memory");
+    std::fs::write(scratch.path().join("memory.writing"), b"left by an earlier run").unwrap();
+    std::fs::set_permissions(scratch.path().join("memory.writing"), std::fs::Permissions::from_mode(0o644)).unwrap();
+    FileMemory::new(&path).replace(state()).unwrap();
+    assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+}

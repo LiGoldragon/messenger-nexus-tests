@@ -30,12 +30,18 @@ state directory of their own (`<state>/lock`, `<state>/memory`,
   them, every value joined to its option so a leading `-` is never an
   option, the locked file as its standard input, and how its end is mapped
   to a typed failure, an event id printed before a failing end among them;
+  the time limit: a commander or a Flow client that outlives it is killed
+  and reaped before the call returns, reported `MatrixFailure.Unobserved`
+  or `FlowFailure.Signalled`, and leaves the lock free; and the Flow
+  client's replies read by their heads, an empty or unforeseen reply
+  `FlowFailure.Unrecognised`, never delivered;
 - `tests/datom.rs`: the datoms the commands read, an Open and every
   Configure Setting;
 - `tests/lock.rs`: the one lock over the state, a second holder waiting,
-  and the file given to a commander holding the lock after its holder is
-  dropped;
-- `tests/memory.rs`: the file Memory's round trip and refusals;
+  the file given to a commander holding the lock after its holder is
+  dropped, and the state directory made 700 and the lock 600;
+- `tests/memory.rs`: the file Memory's round trip and refusals, and the
+  memory file made 600;
 - `tests/one_shot.rs`: the commands end to end, two calls at once, a
   commander whose caller is killed keeping the state locked until it ends,
   and the
@@ -60,8 +66,12 @@ version and feature sets.
 
 ## Live acceptance, still to be built
 
-Hearing is being built on matrix-sdk on its own branch of messenger-nexus.
-The live integration acceptance contract it is to meet:
+Hearing, the matrix-sdk listener, is merged on research/d69736 of
+messenger-nexus, in `crates/hearing`; its tests are still in that crate's
+`tests/` directory, and no scenario here yet joins hearing, the one-shot
+and the flow client. It hears only the configured `LivingUserId`, and
+refuses to start without one. The live integration acceptance contract it is
+to meet:
 
 1. An isolated homeserver, two throwaway users and a private encrypted room.
 2. Open posts a root and remembers its explicit prototype opener and subject.
