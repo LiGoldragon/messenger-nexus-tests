@@ -7,7 +7,7 @@ mod support;
 use std::path::Path;
 
 use communication_commander::{
-    Commander, FlowClient, StateDirectory,
+    Commander, FlowClient, StateDirectory, StateLock,
     commander::{
         ImageType, MAY_HAVE_POSTED, UNREADABLE_NOTICE, Upload, event_id, root_text, thread_event,
     },
@@ -27,22 +27,26 @@ use support::{ROOM, Scratch, Stub, channel, one_stub_at_a_time};
 const STATE: &str = "/state";
 const EVENT_LINE: &str = r#"printf '%s\n' '{"event_id":"$x","room_id":"!r"}'"#;
 
-fn commander() -> Commander {
-    Commander::new(&StateDirectory::new(STATE))
+/// The lock a Commander runs under, over a scratch state of its own; its file
+/// is the commander's standard input.
+fn locked(scratch: &Scratch) -> StateLock {
+    StateLock::acquire(&StateDirectory::new(scratch.path().join("state"))).unwrap()
 }
 
-fn paths() -> [String; 4] {
+fn commander(lock: &StateLock) -> Commander<'_> {
+    Commander::new(&StateDirectory::new(STATE), lock)
+}
+
+fn paths() -> [String; 2] {
     [
-        "-c".into(),
-        "/state/sending/credentials.json".into(),
-        "-s".into(),
-        "/state/sending/store".into(),
+        "--credentials=/state/sending/credentials.json".into(),
+        "--store=/state/sending/store".into(),
     ]
 }
 
 fn expected(rest: &[&str]) -> Vec<String> {
     let mut words: Vec<String> = paths().into();
-    words.extend(["-r".to_owned(), ROOM.to_owned()]);
+    words.push(format!("--room={ROOM}"));
     words.extend(rest.iter().map(|word| (*word).to_owned()));
     words
 }
@@ -53,7 +57,7 @@ fn text(words: &str) -> Content {
 
 fn root(scratch: &Scratch, body: &str, words: &str) -> (Stub, Rooting_Data) {
     let stub = Stub::new(scratch, body);
-    let rooted = block_on(commander().post_root(PostRoot_Data {
+    let rooted = block_on(commander(&locked(&scratch)).post_root(PostRoot_Data {
         channel: channel(&stub.program()),
         subject: Subject("The reset rule".into()),
         content: text(words),
@@ -70,11 +74,9 @@ fn post_root_calls_the_commander_with_the_exact_argv() {
     assert_eq!(
         stub.argv().unwrap(),
         expected(&[
-            "-m",
-            "The reset rule\nReset.2 is published.\nSay \"yes\" or no.",
+            "--message=The reset rule\nReset.2 is published.\nSay \"yes\" or no.",
             "--print-event-id",
-            "-o",
-            "json",
+            "--output=json",
         ])
     );
     assert_eq!(stub.stdin(), "", "a root post sends nothing on standard input");
@@ -91,7 +93,7 @@ fn post_in_thread_sends_the_thread_event_as_escaped_json_on_standard_input() {
     let scratch = Scratch::new("thread");
     let stub = Stub::new(&scratch, EVENT_LINE);
     let words = "He said \"hi\"\nsecond line, a backslash \\ too";
-    let posted = block_on(commander().post_in_thread(PostInThread_Data {
+    let posted = block_on(commander(&locked(&scratch)).post_in_thread(PostInThread_Data {
         channel: channel(&stub.program()),
         thread_id: ThreadId("$root:matrix.org".into()),
         content: text(words),
@@ -99,7 +101,7 @@ fn post_in_thread_sends_the_thread_event_as_escaped_json_on_standard_input() {
     assert_eq!(posted, Posting_Data::Posted);
     assert_eq!(
         stub.argv().unwrap(),
-        expected(&["-e", "-", "--print-event-id", "-o", "json"])
+        expected(&["--event=-", "--print-event-id", "--output=json"])
     );
     let standard_input = stub.stdin();
     assert!(standard_input.contains(r#"\"hi\""#), "{standard_input}");
@@ -125,11 +127,11 @@ fn post_unreadable_posts_the_notice_at_room_level() {
     let _one = one_stub_at_a_time();
     let scratch = Scratch::new("unreadable");
     let stub = Stub::new(&scratch, "exit 0");
-    let announced = block_on(commander().post_unreadable(PostUnreadable_Data {
+    let announced = block_on(commander(&locked(&scratch)).post_unreadable(PostUnreadable_Data {
         channel: channel(&stub.program()),
     }));
     assert_eq!(announced, Announcing_Data::Posted);
-    assert_eq!(stub.argv().unwrap(), expected(&["-m", UNREADABLE_NOTICE]));
+    assert_eq!(stub.argv().unwrap(), expected(&[&format!("--message={UNREADABLE_NOTICE}")]));
 }
 
 #[test]
@@ -187,7 +189,7 @@ fn an_exit_without_an_event_id_may_have_posted() {
 
     let scratch = Scratch::new("no-event-thread");
     let stub = Stub::new(&scratch, "exit 0");
-    let posted = block_on(commander().post_in_thread(PostInThread_Data {
+    let posted = block_on(commander(&locked(&scratch)).post_in_thread(PostInThread_Data {
         channel: channel(&stub.program()),
         thread_id: ThreadId("$root".into()),
         content: text("x"),
@@ -199,10 +201,86 @@ fn an_exit_without_an_event_id_may_have_posted() {
 }
 
 #[test]
+fn a_subject_text_or_room_that_begins_with_a_dash_is_a_value_and_never_an_option() {
+    let _one = one_stub_at_a_time();
+    let scratch = Scratch::new("dash");
+    let stub = Stub::new(&scratch, EVENT_LINE);
+    let mut dashed = channel(&stub.program());
+    dashed.room_id.0 = "-r".into();
+    let rooted = block_on(commander(&locked(&scratch)).post_root(PostRoot_Data {
+        channel: dashed,
+        subject: Subject("-m".into()),
+        content: text("--version -h"),
+    }));
+    assert_eq!(rooted, Rooting_Data::Rooted(ThreadId("$x".into())));
+    let argv = stub.argv().unwrap();
+    let mut words: Vec<String> = paths().into();
+    words.extend([
+        "--room=-r".to_owned(),
+        "--message=-m\n--version -h".to_owned(),
+        "--print-event-id".to_owned(),
+        "--output=json".to_owned(),
+    ]);
+    assert_eq!(argv, words);
+    for word in &argv {
+        assert!(
+            word == "--print-event-id" || (word.starts_with("--") && word.contains('=')),
+            "every value is joined to its option: {word:?}"
+        );
+    }
+}
+
+#[test]
+fn an_event_id_printed_before_a_failing_exit_says_the_post_may_have_been_made() {
+    let _one = one_stub_at_a_time();
+    let scratch = Scratch::new("posted-then-failed");
+    let (_, rooted) = root(&scratch, &format!("{EVENT_LINE}\necho 'E999 late' >&2\nexit 1"), "x");
+    let Rooting_Data::Unrooted(failure) = rooted else {
+        panic!("expected Unrooted, found {rooted:?}");
+    };
+    assert!(other(&failure).contains(MAY_HAVE_POSTED), "{failure:?}");
+    assert!(other(&failure).contains("$x"), "{failure:?}");
+    assert!(other(&failure).contains("status 1"), "{failure:?}");
+    assert!(other(&failure).contains("E999 late"), "{failure:?}");
+
+    let scratch = Scratch::new("posted-then-killed");
+    let stub = Stub::new(&scratch, &format!("{EVENT_LINE}\nkill -9 $$"));
+    let posted = block_on(commander(&locked(&scratch)).post_in_thread(PostInThread_Data {
+        channel: channel(&stub.program()),
+        thread_id: ThreadId("$root".into()),
+        content: text("x"),
+    }));
+    let Posting_Data::Unposted(failure) = posted else {
+        panic!("expected Unposted, found {posted:?}");
+    };
+    assert!(other(&failure).contains(MAY_HAVE_POSTED), "{failure:?}");
+    assert!(other(&failure).contains("$x"), "{failure:?}");
+    assert!(other(&failure).contains("signal 9"), "{failure:?}");
+}
+
+#[test]
+fn the_commander_reads_its_input_from_the_locked_file_which_is_emptied_after() {
+    let _one = one_stub_at_a_time();
+    let scratch = Scratch::new("locked-input");
+    let stub = Stub::new(&scratch, &format!("ls -l /proc/$$/fd/0 > \"$here/fd0\"\n{EVENT_LINE}"));
+    let posted = block_on(commander(&locked(&scratch)).post_in_thread(PostInThread_Data {
+        channel: channel(&stub.program()),
+        thread_id: ThreadId("$root".into()),
+        content: text("words"),
+    }));
+    assert_eq!(posted, Posting_Data::Posted);
+    let lock_path = scratch.path().join("state").join("lock");
+    let descriptor = std::fs::read_to_string(scratch.path().join("stub/fd0")).unwrap();
+    assert!(descriptor.trim_end().ends_with(lock_path.to_str().unwrap()), "{descriptor}");
+    assert!(stub.stdin().contains("words"));
+    assert_eq!(std::fs::read_to_string(&lock_path).unwrap(), "", "the text is not kept on disk");
+}
+
+#[test]
 fn a_commander_that_does_not_start_is_a_matrix_failure() {
     let scratch = Scratch::new("absent");
     let absent = scratch.path().join("no-such-commander");
-    let rooted = block_on(commander().post_root(PostRoot_Data {
+    let rooted = block_on(commander(&locked(&scratch)).post_root(PostRoot_Data {
         channel: channel(&absent),
         subject: Subject("s".into()),
         content: text("x"),
@@ -218,7 +296,7 @@ const UPLOAD_LINE: &str = r#"{"content_uri": "mxc://matrix.org/up", "decryption_
 /// A commander that answers an upload with its URI and keys and any other call
 /// with an event id.
 fn image_commander_body() -> String {
-    format!("if [ \"$5\" = --upload ]; then printf '%s\\n' '{UPLOAD_LINE}'; else {EVENT_LINE}; fi")
+    format!("case \"$3\" in --upload=*) printf '%s\\n' '{UPLOAD_LINE}';; *) {EVENT_LINE};; esac")
 }
 
 fn image(scratch: &Scratch, name: &str) -> String {
@@ -239,7 +317,7 @@ fn encrypted_file() -> serde_json::Value {
 
 fn upload_words(path: &str) -> Vec<String> {
     let mut words: Vec<String> = paths().into();
-    words.extend(["--upload".to_owned(), path.to_owned(), "-o".to_owned(), "json".to_owned()]);
+    words.extend([format!("--upload={path}"), "--output=json".to_owned()]);
     words
 }
 
@@ -249,7 +327,7 @@ fn a_root_image_is_an_encrypted_upload_then_an_image_event_captioned_by_the_subj
     let scratch = Scratch::new("root-image");
     let stub = Stub::new(&scratch, &image_commander_body());
     let path = image(&scratch, "Picture.PNG");
-    let rooted = block_on(commander().post_root(PostRoot_Data {
+    let rooted = block_on(commander(&locked(&scratch)).post_root(PostRoot_Data {
         channel: channel(&stub.program()),
         subject: Subject("The reset rule".into()),
         content: Content::Image(FilePath(path.clone())),
@@ -260,7 +338,7 @@ fn a_root_image_is_an_encrypted_upload_then_an_image_event_captioned_by_the_subj
     assert_eq!(stub.stdin_of(1), "", "an upload sends nothing on standard input");
     assert_eq!(
         stub.argv_of(2).unwrap(),
-        expected(&["-e", "-", "--print-event-id", "-o", "json"])
+        expected(&["--event=-", "--print-event-id", "--output=json"])
     );
     let event: serde_json::Value = serde_json::from_str(&stub.stdin_of(2)).unwrap();
     assert_eq!(
@@ -284,7 +362,7 @@ fn an_image_in_a_thread_is_an_encrypted_upload_then_an_image_event_with_the_thre
     let scratch = Scratch::new("thread-image");
     let stub = Stub::new(&scratch, &image_commander_body());
     let path = image(&scratch, "photo.jpg");
-    let posted = block_on(commander().post_in_thread(PostInThread_Data {
+    let posted = block_on(commander(&locked(&scratch)).post_in_thread(PostInThread_Data {
         channel: channel(&stub.program()),
         thread_id: ThreadId("$root:matrix.org".into()),
         content: Content::Image(FilePath(path.clone())),
@@ -294,7 +372,7 @@ fn an_image_in_a_thread_is_an_encrypted_upload_then_an_image_event_with_the_thre
     assert_eq!(stub.argv_of(1).unwrap(), upload_words(&path));
     assert_eq!(
         stub.argv_of(2).unwrap(),
-        expected(&["-e", "-", "--print-event-id", "-o", "json"])
+        expected(&["--event=-", "--print-event-id", "--output=json"])
     );
     let standard_input = stub.stdin_of(2);
     assert!(!standard_input.contains('\n'), "one line of JSON: {standard_input}");
@@ -321,7 +399,7 @@ fn an_upload_without_its_uri_and_keys_posts_nothing() {
     let scratch = Scratch::new("upload-empty");
     let stub = Stub::new(&scratch, "echo 'nothing to see'");
     let path = image(&scratch, "picture.png");
-    let posted = block_on(commander().post_in_thread(PostInThread_Data {
+    let posted = block_on(commander(&locked(&scratch)).post_in_thread(PostInThread_Data {
         channel: channel(&stub.program()),
         thread_id: ThreadId("$root".into()),
         content: Content::Image(FilePath(path)),
@@ -342,7 +420,7 @@ fn an_image_that_is_absent_or_of_no_known_type_is_refused_without_a_call() {
     let unknown = image(&scratch, "notes.txt");
     let absent = scratch.path().join("absent.png").to_str().unwrap().to_owned();
     for (path, words) in [(unknown, "is not a png"), (absent, "could not be read")] {
-        let rooted = block_on(commander().post_root(PostRoot_Data {
+        let rooted = block_on(commander(&locked(&scratch)).post_root(PostRoot_Data {
             channel: channel(&stub.program()),
             subject: Subject("s".into()),
             content: Content::Image(FilePath(path)),
@@ -397,7 +475,7 @@ fn deliver_runs_the_flow_client_with_a_middle_abrupt_living_message() {
     let scratch = Scratch::new("deliver");
     let stub = Stub::new(&scratch, "echo 'SendAccepted.{ m2x9 0 Queued }'");
     let request = deliver_request(&stub, About::Subject(Subject("The reset rule".into())));
-    let delivered = block_on(commander().deliver(request));
+    let delivered = block_on(commander(&locked(&scratch)).deliver(request));
     assert_eq!(delivered, Delivery_Data::Delivered);
     assert_eq!(
         stub.argv().unwrap(),
@@ -424,14 +502,14 @@ fn deliver_maps_a_refusing_reply_and_an_exit_status() {
     let _one = one_stub_at_a_time();
     let scratch = Scratch::new("refused");
     let stub = Stub::new(&scratch, "echo 'SendRefused.Unknown'");
-    let delivered = block_on(commander().deliver(deliver_request(&stub, About::Outside)));
+    let delivered = block_on(commander(&locked(&scratch)).deliver(deliver_request(&stub, About::Outside)));
     assert_eq!(
         delivered,
         Delivery_Data::Undelivered(FlowFailure::Refused("SendRefused.Unknown".into()))
     );
     let scratch = Scratch::new("exited");
     let stub = Stub::new(&scratch, "exit 3");
-    let delivered = block_on(commander().deliver(deliver_request(&stub, About::Outside)));
+    let delivered = block_on(commander(&locked(&scratch)).deliver(deliver_request(&stub, About::Outside)));
     assert_eq!(
         delivered,
         Delivery_Data::Undelivered(FlowFailure::Exited(ExitStatus(3)))

@@ -27,12 +27,18 @@ state directory of their own (`<state>/lock`, `<state>/memory`,
 
 - `tests/commander.rs`: each Matrix Commander call's exact arguments and
   standard input, an image's encrypted upload and its `m.image` event among
-  them, and how its end is mapped to a typed failure;
+  them, every value joined to its option so a leading `-` is never an
+  option, the locked file as its standard input, and how its end is mapped
+  to a typed failure, an event id printed before a failing end among them;
 - `tests/datom.rs`: the datoms the commands read, an Open and every
   Configure Setting;
-- `tests/lock.rs`: the one lock over the state, a second holder waiting;
+- `tests/lock.rs`: the one lock over the state, a second holder waiting,
+  and the file given to a commander holding the lock after its holder is
+  dropped;
 - `tests/memory.rs`: the file Memory's round trip and refusals;
-- `tests/one_shot.rs`: the commands end to end, two calls at once, and the
+- `tests/one_shot.rs`: the commands end to end, two calls at once, a
+  commander whose caller is killed keeping the state locked until it ends,
+  and the
   one-notice rule as a person meets it through `communication`.
 
 No test reaches a homeserver or the network.
