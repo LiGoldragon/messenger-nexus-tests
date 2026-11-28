@@ -1,14 +1,60 @@
 # Messenger Nexus tests
 
-This repository owns the Messenger research prototype's tests, separately
-from its implementation. `tests/operations.rs` specifies pure operation
-behavior using recording Emission and Memory implementations.
+This repository holds the Messenger research prototype's tests, apart from
+its implementation in
+[messenger-nexus](https://github.com/LiGoldragon/messenger-nexus). The
+manifest pins `messenger-core` and `communication-commander` to one commit
+of that repository.
 
-The test source has been parsed/formatted but not compiled or run. The
-manifest pins the published core checkpoint; lock and Nix generation and the
-immutable core gate remain pending. No local path dependency is gate evidence.
+`tests/operations.rs` specifies the pure operation behavior through
+recording Emission and Memory implementations, the one-notice rule among
+it: an `Unread` posts one room-level notice, a second is `Withheld` until a
+message has next been Heard, and an `Unread` after that posts again.
 
-The live integration acceptance contract is:
+Under the `commander` feature, which turns the core's `datom` feature on,
+the communication translator is tested as well. `src/bin/` builds the two
+one-shot commands from the translator's library, the same `Command` its own
+binaries run:
+
+```sh
+communication <state> '<Signal datom>'
+communication-meta <state> '<meta Signal datom>'
+```
+
+and the tests run them against stub executables written by the test, in a
+state directory of their own (`<state>/lock`, `<state>/memory`,
+`<state>/sending/credentials.json`, `<state>/sending/store`):
+
+- `tests/commander.rs`: each Matrix Commander call's exact arguments and
+  standard input, and how its end is mapped to a typed failure;
+- `tests/datom.rs`: the datoms the commands read, an Open and every
+  Configure Setting;
+- `tests/lock.rs`: the one lock over the state, a second holder waiting;
+- `tests/memory.rs`: the file Memory's round trip and refusals;
+- `tests/one_shot.rs`: the commands end to end, two calls at once, and the
+  one-notice rule as a person meets it through `communication`.
+
+No test reaches a homeserver or the network.
+
+## Checks
+
+`nix-fast-build` over `.#checks` (or `nix flake check`) runs:
+
+- `messenger-nexus-tests`: the operations tests, the core's default
+  features;
+- `datom`: the operations tests with the core's `datom` feature on;
+- `commander`: every test, the translator's with them;
+- `cargo-nix`, `crate-versions`, `crate-features` from the build base, and
+  `default` over all.
+
+`crate-versions` and `crate-features`, and so `default`, fail while
+`messenger-core` and `communication-commander` are not in the build base's
+version and feature sets.
+
+## Live acceptance, still to be built
+
+Hearing is being built on matrix-sdk on its own branch of messenger-nexus.
+The live integration acceptance contract it is to meet:
 
 1. An isolated homeserver, two throwaway users and a private encrypted room.
 2. Open posts a root and remembers its explicit prototype opener and subject.
@@ -25,6 +71,3 @@ The live integration acceptance contract is:
 9. Account credentials and crypto material remain in private scratch files.
 10. All owned processes exit at fixture cleanup; no living account or room
     receives any message.
-
-Fixture setup alone is not evidence of SDK encryption, thread delivery,
-process restart correctness, or any end-to-end acceptance condition.
