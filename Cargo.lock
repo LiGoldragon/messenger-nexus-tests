@@ -46,7 +46,7 @@ checksum = "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801"
 [[package]]
 name = "communication-commander"
 version = "0.1.0"
-source = "git+https://github.com/LiGoldragon/messenger-nexus?rev=2c2fbf593f8f8cc6ea3c29ed52503107810b2431#2c2fbf593f8f8cc6ea3c29ed52503107810b2431"
+source = "git+https://github.com/LiGoldragon/messenger-nexus?rev=4ca3d9cfcb36de6f23cae6fbe71c4c23a7e5872e#4ca3d9cfcb36de6f23cae6fbe71c4c23a7e5872e"
 dependencies = [
  "datom-codec",
  "flow-ethos",
@@ -54,6 +54,7 @@ dependencies = [
  "protos",
  "rkyv",
  "serde_json",
+ "signal-flow",
 ]
 
 [[package]]
@@ -107,12 +108,26 @@ dependencies = [
 ]
 
 [[package]]
-name = "flow-ethos"
-version = "0.54.0"
-source = "git+https://github.com/LiGoldragon/flow?rev=5c61d66648a17a218147f3ec11dd995847c8303d#5c61d66648a17a218147f3ec11dd995847c8303d"
+name = "ethos-zero"
+version = "27.0.0"
+source = "git+https://github.com/LiGoldragon/ethos-zero?rev=8c95310#8c95310c4c372cfe115cdebc3e85021b98cf2974"
 dependencies = [
  "datom-codec",
- "ethos-zero",
+ "prettyplease",
+ "proc-macro2",
+ "protos",
+ "quote",
+ "rkyv",
+ "syn 3.0.5",
+]
+
+[[package]]
+name = "flow-ethos"
+version = "0.54.3"
+source = "git+https://github.com/LiGoldragon/flow?rev=062ef9e1#062ef9e14abbf6552b257e9ce7e1c22f5bc00c27"
+dependencies = [
+ "datom-codec",
+ "ethos-zero 22.0.0",
  "protos",
  "rkyv",
 ]
@@ -195,7 +210,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 [[package]]
 name = "messenger-core"
 version = "0.1.0"
-source = "git+https://github.com/LiGoldragon/messenger-nexus?rev=2c2fbf593f8f8cc6ea3c29ed52503107810b2431#2c2fbf593f8f8cc6ea3c29ed52503107810b2431"
+source = "git+https://github.com/LiGoldragon/messenger-nexus?rev=4ca3d9cfcb36de6f23cae6fbe71c4c23a7e5872e#4ca3d9cfcb36de6f23cae6fbe71c4c23a7e5872e"
 dependencies = [
  "datom-codec",
  "flow-ethos",
@@ -207,10 +222,13 @@ name = "messenger-nexus-tests"
 version = "0.1.0"
 dependencies = [
  "communication-commander",
+ "datom-codec",
  "flow-ethos",
  "messenger-core",
  "mio",
+ "protos",
  "serde_json",
+ "signal-flow",
  "tokio",
 ]
 
@@ -411,6 +429,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "signal"
+version = "11.0.0"
+source = "git+https://github.com/LiGoldragon/signal?rev=6d4eb74#6d4eb74a238ea4a6149bd12c42a8c06aec01b154"
+dependencies = [
+ "datom-codec",
+ "ethos-zero 22.0.0",
+ "protos",
+ "rkyv",
+ "thiserror",
+]
+
+[[package]]
+name = "signal-flow"
+version = "0.70.0"
+source = "git+https://github.com/LiGoldragon/signal-flow?rev=5c858a1#5c858a180213eaed1df9bc47132e3a40ebcbf814"
+dependencies = [
+ "datom-codec",
+ "ethos-zero 27.0.0",
+ "flow-ethos",
+ "protos",
+ "rkyv",
+ "signal",
+]
+
+[[package]]
 name = "signal-hook-registry"
 version = "1.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -462,6 +505,26 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "thiserror"
+version = "2.0.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
+dependencies = [
+ "thiserror-impl",
+]
+
+[[package]]
+name = "thiserror-impl"
+version = "2.0.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.5",
 ]
 
 [[package]]

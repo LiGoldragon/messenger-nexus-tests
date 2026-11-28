@@ -13,7 +13,38 @@ use communication_commander::{
     FileMemory, OneShot, StateDirectory, StateLock, commander::UNREADABLE_NOTICE,
 };
 use messenger_core::{memory::Notice, operations::Remembering};
+use datom_codec::{Datomizable, Path as DatomPath};
+use protos::{Compactable, Protosizable};
+use signal_flow::{
+    Context, DeliveryCursor, Input, RequestId, SendableMessage, SendableRequest,
+    SendableRequest_Living_Data, Verbatim, VisibleDeliveryState, VisibleSendAcceptance,
+};
 use support::{Scratch, Stub, one_stub_at_a_time};
+
+/// A stub flow client printing signal-flow's SendAccepted, Queued, as the
+/// flow client prints it: one compact datom line.
+fn accepting_flow_client(scratch: &Scratch) -> Stub {
+    let reply = signal_flow::Output::SendAccepted(VisibleSendAcceptance {
+        request_id: RequestId("m2x9".into()),
+        delivery_cursor: DeliveryCursor(0),
+        visible_delivery_state: VisibleDeliveryState::Queued,
+    });
+    let printed = reply.datomize(DatomPath::new()).protosize().compact();
+    Stub::new(scratch, &format!("printf '%s\\n' '{printed}'"))
+}
+
+/// The Living message of the flow client's one argument, decoded as the flow
+/// client decodes it.
+fn living_sent(stub: &Stub) -> (String, SendableRequest_Living_Data) {
+    let argv = stub.argv().unwrap();
+    let Ok(Input::Send(send)) = OneShot::read::<Input>(&argv[0]) else {
+        panic!("no Send: {argv:?}");
+    };
+    let SendableMessage::MiddleAbrupt(SendableRequest::Living(living)) = send.sendable_message else {
+        panic!("no MiddleAbrupt Living: {argv:?}");
+    };
+    (argv[0].clone(), living)
+}
 
 const COMMUNICATION: &str = env!("CARGO_BIN_EXE_communication");
 const COMMUNICATION_META: &str = env!("CARGO_BIN_EXE_communication-meta");
@@ -95,7 +126,7 @@ fn configure_observe_open_say_and_hear_in_one_state() {
     let state = scratch.path().join("state");
     let commander = Stub::new(&scratch, r#"printf '%s\n' '{"event_id":"$root1","room_id":"!r"}'"#);
     let flow_scratch = Scratch::new("whole-flow");
-    let flow_client = Stub::new(&flow_scratch, "echo 'SendAccepted.{ m2x9 0 Queued }'");
+    let flow_client = accepting_flow_client(&flow_scratch);
 
     configure(&state, "Configure.Homeserver.«https://matrix.org»");
     configure(&state, "Configure.RoomId.«#athena-communication-nexus:matrix.org»");
@@ -132,11 +163,23 @@ fn configure_observe_open_say_and_hear_in_one_state() {
 
     let heard = run(COMMUNICATION, &state, "Heard.{ Some.$root1 Text.«Use it.» }");
     assert_eq!(out(&heard), "HeardAccepted", "{}", String::from_utf8_lossy(&heard.stderr));
-    assert!(flow_client.argv().unwrap()[0].starts_with("Send.{ { Mind core Sol } MiddleAbrupt.Living.{ «The reset rule» «Use it.» } }"));
+    assert_eq!(
+        living_sent(&flow_client),
+        (
+            "Send.{ { Mind core Sol } MiddleAbrupt.Living.{ «The reset rule» «Use it.» } }".to_owned(),
+            SendableRequest_Living_Data { context: Context("The reset rule".into()), verbatim: Verbatim("Use it.".into()) },
+        )
+    );
 
     let outside = run(COMMUNICATION, &state, "Heard.{ None Text.«Hello.» }");
     assert_eq!(out(&outside), "HeardAccepted");
-    assert!(flow_client.argv().unwrap()[0].starts_with("Send.{ { Psyche core Fable } MiddleAbrupt.Living.{ «outside any thread» «Hello.» } }"));
+    assert_eq!(
+        living_sent(&flow_client),
+        (
+            "Send.{ { Psyche core Fable } MiddleAbrupt.Living.{ «outside any thread» Hello. } }".to_owned(),
+            SendableRequest_Living_Data { context: Context("outside any thread".into()), verbatim: Verbatim("Hello.".into()) },
+        )
+    );
 
     // An Unread carries the event id it could not read; one notice at room level.
     let unread = run(COMMUNICATION, &state, "Unread.$utd1");
@@ -291,7 +334,7 @@ printf '%s\n' '{"event_id":"$notice","room_id":"!r"}'"#,
             .unwrap_or(0)
     };
     let flow_scratch = Scratch::new("one-notice-flow");
-    let flow_client = Stub::new(&flow_scratch, "echo 'SendAccepted.{ m2x9 0 Queued }'");
+    let flow_client = accepting_flow_client(&flow_scratch);
 
     configure(&state, "Configure.Homeserver.«https://matrix.org»");
     configure(&state, "Configure.RoomId.«#athena-communication-nexus:matrix.org»");
