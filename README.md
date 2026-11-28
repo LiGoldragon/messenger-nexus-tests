@@ -17,11 +17,12 @@ one-shot commands from the translator's library, the same `Command` its own
 binaries run:
 
 ```sh
-communication 'OneShotInput.{ <Place> <Signal input> }'
-communication-meta 'OneShotInput.{ <Place> <meta Signal input> }'
+communication '{ <Place> <Signal input> }'
+communication-meta '{ <Place> <meta Signal input> }'
 ```
 
-and the tests run them against stub executables written by the test, in a
+one datom each, a `OneShotInput` pairing the Place with the input, and the
+tests run them against stub executables written by the test, in a
 State of their own (`<state>/lock`, `<state>/memory`), the sending device's
 credentials and store configured as `CredentialsPath` and `StorePath`:
 
