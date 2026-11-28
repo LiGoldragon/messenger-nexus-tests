@@ -1,13 +1,12 @@
 use flow::{Address, Aspect, Model, Topic};
 use messenger_core::{
     Configuration, Content, CredentialPath, CryptoStorePath, FlowClientPath, Homeserver,
-    LivingUserId, MatrixFailure, Reason, Refusal, RoomId, Subject, Text, ThreadId,
+    LivingUserId, MatrixFailure, Reason, Refusal, RoomId, Setting, Subject, Text, ThreadId,
     emission::{
         About, Deliver_Data, Delivery_Data, Emission, PostInThread_Data, PostRoot_Data,
         Posting_Data, Rooting_Data,
     },
     memory::State,
-    meta_signal::Setting,
     operation::{
         Configuring_Data, Observing_Data, Operation, Operation_Hearing_Data,
         Operation_Opening_Data, Operation_Saying_Data, Outcome, Outcome_Hearing_Data,
