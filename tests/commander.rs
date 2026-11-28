@@ -8,6 +8,7 @@ use std::path::Path;
 
 use communication_commander::{
     Commander, FlowClient, StateDirectory, StateLock,
+    flow_client::Reply,
     commander::{
         ImageType, UNREADABLE_NOTICE, Upload, event_id, root_text, thread_event,
     },
@@ -527,4 +528,49 @@ fn deliver_maps_a_refusing_reply_and_an_exit_status() {
         delivered,
         Delivery_Data::Undelivered(FlowFailure::Exited(ExitStatus(3)))
     );
+}
+
+/// The Flow client's status-0 replies, each read as delivered, refused or
+/// unrecognised; none but an admitted, ongoing Send is delivered.
+#[test]
+fn a_flow_reply_is_read_by_its_heads() {
+    for (reply, read) in [
+        ("SendAccepted.{ m2x9 0 Queued }", Reply::Accepted),
+        ("SendAccepted.{ m2x9 17 Delivered }", Reply::Accepted),
+        ("SendAccepted.{ m2x9 17 Retryable.Unbound }", Reply::Accepted),
+        ("SendAccepted.{ m2x9 17 Failed.Locked }", Reply::Refused),
+        ("SendAccepted.{ m2x9 17 Withdrawn }", Reply::Refused),
+        ("SendRefused.Unknown", Reply::Refused),
+        ("Failed.Unadmitted.ReceiptUncertain", Reply::Refused),
+        ("", Reply::Unrecognised),
+        ("ok", Reply::Unrecognised),
+        ("SendAcceptedLater", Reply::Unrecognised),
+        ("FailedOver.{ }", Reply::Unrecognised),
+        ("SendAccepted", Reply::Unrecognised),
+        ("SendAccepted.{ m2x9 zero Queued }", Reply::Unrecognised),
+        ("SendAccepted.{ M2X9 0 Queued }", Reply::Unrecognised),
+        ("SendAccepted.{ m2x9 0 Sleeping }", Reply::Unrecognised),
+        ("SendAccepted.{ m2x9 0 Queued }\nSendRefused.Unknown", Reply::Unrecognised),
+    ] {
+        assert_eq!(Reply::read(reply), read, "{reply:?}");
+    }
+}
+
+#[test]
+fn deliver_reports_an_empty_or_unforeseen_reply_with_what_came_back() {
+    let _one = one_stub_at_a_time();
+    for (name, body, failure) in [
+        ("empty", "exit 0", FlowFailure::Unrecognised(String::new())),
+        ("unforeseen", "echo 'Sent.m2x9'", FlowFailure::Unrecognised("Sent.m2x9".into())),
+        (
+            "ended",
+            "echo 'SendAccepted.{ m2x9 4 Failed.Asleep }'",
+            FlowFailure::Refused("SendAccepted.{ m2x9 4 Failed.Asleep }".into()),
+        ),
+    ] {
+        let scratch = Scratch::new(name);
+        let stub = Stub::new(&scratch, body);
+        let delivered = block_on(commander(&locked(&scratch)).deliver(deliver_request(&stub, About::Outside)));
+        assert_eq!(delivered, Delivery_Data::Undelivered(failure), "{name}");
+    }
 }

@@ -14,8 +14,8 @@ datom = ["messenger-core/datom", "flow/datom"]
 commander = ["datom", "dep:communication-commander", "dep:serde_json"]
 
 [dependencies]
-messenger-core = { git = "https://github.com/LiGoldragon/messenger-nexus", rev = "62f425a5a716866bd678c33e33acd95fd3ce894b", default-features = false }
-communication-commander = { git = "https://github.com/LiGoldragon/messenger-nexus", rev = "62f425a5a716866bd678c33e33acd95fd3ce894b", optional = true }
+messenger-core = { git = "https://github.com/LiGoldragon/messenger-nexus", rev = "27a9f861c8f357515ce65ff1be8c56ebfe48407a", default-features = false }
+communication-commander = { git = "https://github.com/LiGoldragon/messenger-nexus", rev = "27a9f861c8f357515ce65ff1be8c56ebfe48407a", optional = true }
 flow = { package = "flow-ethos", git = "https://github.com/LiGoldragon/flow", rev = "5c61d66648a17a218147f3ec11dd995847c8303d", default-features = false }
 serde_json = { version = "1.0.154", optional = true }
 tokio = { version = "1.53.1", default-features = false, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time", "tracing"] }
