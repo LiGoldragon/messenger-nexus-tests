@@ -58,3 +58,18 @@ fn the_file_given_to_a_commander_holds_its_input_and_the_lock_after_the_holder_i
     drop(given);
     assert!(StateLock::try_acquire(&state).unwrap().is_some());
 }
+
+#[test]
+fn the_state_directory_and_the_lock_are_their_owners_alone() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new("lock-modes");
+    let root = scratch.path().join("state");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let state = StateDirectory::new(&root);
+    let held = StateLock::acquire(&state).unwrap();
+    let mode = |path: &std::path::Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&root), 0o700, "a state directory made 755 before is made 700");
+    assert_eq!(mode(&state.lock_path()), 0o600);
+    drop(held);
+}

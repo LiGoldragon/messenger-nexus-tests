@@ -4,10 +4,13 @@
 
 mod support;
 
-use std::path::Path;
+use std::{
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
 
 use communication_commander::{
-    Commander, FlowClient, StateDirectory, StateLock,
+    Commander, FlowClient, SUBPROCESS_TIME_LIMIT, StateDirectory, StateLock, TimeLimit,
     flow_client::Reply,
     commander::{
         ImageType, UNREADABLE_NOTICE, Upload, event_id, root_event, root_text, thread_event,
@@ -71,24 +74,37 @@ fn root(scratch: &Scratch, body: &str, words: &str) -> (Stub, Rooting_Data) {
 }
 
 #[test]
-fn post_root_sends_its_words_as_an_event_on_standard_input_never_on_the_command_line() {
+fn post_root_calls_the_commander_with_the_exact_argv() {
     let _one = one_stub_at_a_time();
     let scratch = Scratch::new("root");
-    let words = "Reset.2 is published.\nSay \"yes\" or no.";
-    let (stub, rooted) = root(&scratch, EVENT_LINE, words);
+    let (stub, rooted) = root(&scratch, EVENT_LINE, "Reset.2 is published.\nSay \"yes\" or no.");
     assert_eq!(rooted, Rooting_Data::Rooted(ThreadId("$x".into())));
-    let argv = stub.argv().unwrap();
-    assert_eq!(argv, expected(&["--event=-", "--print-event-id", "--output=json"]));
-    assert!(argv.iter().all(|word| !word.contains("Reset.2")), "no words on the command line: {argv:?}");
-    let event: serde_json::Value = serde_json::from_str(&stub.stdin()).unwrap();
+    assert_eq!(
+        stub.argv().unwrap(),
+        expected(&["--event=-", "--print-event-id", "--output=json"])
+    );
+    let standard_input = stub.stdin();
+    assert!(!standard_input.contains('\n'), "one line of JSON: {standard_input}");
+    let event: serde_json::Value = serde_json::from_str(&standard_input).unwrap();
     assert_eq!(
         event,
         serde_json::json!({
             "type": "m.room.message",
-            "content": { "msgtype": "m.text", "body": format!("The reset rule\n{words}") },
+            "content": {
+                "msgtype": "m.text",
+                "body": "The reset rule\nReset.2 is published.\nSay \"yes\" or no.",
+            },
         })
     );
-    assert_eq!(stub.stdin(), root_event("The reset rule", words));
+    assert_eq!(standard_input, root_event("The reset rule", "Reset.2 is published.\nSay \"yes\" or no."));
+}
+
+#[test]
+fn no_body_of_a_post_is_on_the_commanders_command_line() {
+    let _one = one_stub_at_a_time();
+    let scratch = Scratch::new("root-argv");
+    let (stub, _) = root(&scratch, EVENT_LINE, "a private body");
+    assert!(stub.argv().unwrap().iter().all(|word| !word.contains("private body")));
 }
 
 #[test]
@@ -250,7 +266,7 @@ fn a_subject_text_or_room_that_begins_with_a_dash_is_a_value_and_never_an_option
     ]);
     assert_eq!(argv, words);
     let event: serde_json::Value = serde_json::from_str(&stub.stdin()).unwrap();
-    assert_eq!(event["content"]["body"], "-m\n--version -h", "the dashed words are the event's body");
+    assert_eq!(event["content"]["body"], "-m\n--version -h", "the words go on standard input");
     for word in &argv {
         assert!(
             word == "--print-event-id" || (word.starts_with("--") && word.contains('=')),
@@ -663,4 +679,97 @@ fn deliver_reports_an_empty_or_unforeseen_reply_with_what_came_back() {
         let delivered = block_on(commander(&locked(&scratch)).deliver(deliver_request(&stub, About::Outside)));
         assert_eq!(delivered, Delivery_Data::Undelivered(failure), "{name}");
     }
+}
+
+/// A stub that notes its process id, then becomes a sleep that outlives every
+/// limit a test sets: `exec`, so killing it leaves no grandchild behind.
+const HANGING: &str = "echo $$ > \"$here/pid\"\nexec sleep 30";
+
+/// A time limit short enough for a test.
+const SHORT: TimeLimit = TimeLimit(Duration::from_millis(300));
+
+fn stub_process(stub: &Stub) -> PathBuf {
+    let pid = std::fs::read_to_string(stub.program().with_file_name("pid")).unwrap();
+    PathBuf::from(format!("/proc/{}", pid.trim()))
+}
+
+#[test]
+fn the_default_time_limit_is_the_named_constant() {
+    assert_eq!(TimeLimit::default(), SUBPROCESS_TIME_LIMIT);
+    assert_eq!(SUBPROCESS_TIME_LIMIT, TimeLimit(Duration::from_secs(120)));
+}
+
+#[test]
+fn a_commander_past_its_time_limit_is_killed_and_unobserved_and_gone_before_the_lock_is_free() {
+    let _one = one_stub_at_a_time();
+    let scratch = Scratch::new("root-hangs");
+    let stub = Stub::new(&scratch, HANGING);
+    let state = StateDirectory::new(scratch.path().join("state"));
+    let lock = StateLock::acquire(&state).unwrap();
+    let begun = Instant::now();
+    let rooted = block_on(
+        Commander::new(&lock)
+            .with_time_limit(SHORT)
+            .post_root(PostRoot_Data {
+                channel: channel(&stub.program()),
+                subject: Subject("The reset rule".into()),
+                content: text("Reset.2 is published."),
+            }),
+    );
+    assert_eq!(rooted, Rooting_Data::Unrooted(MatrixFailure::Unobserved));
+    assert!(begun.elapsed() < Duration::from_secs(10), "the call ends at its limit, not the stub's");
+    assert!(!stub_process(&stub).exists(), "the commander is killed and reaped before the call returns");
+    drop(lock);
+    assert!(
+        StateLock::try_acquire(&state).unwrap().is_some(),
+        "no commander holds the lock once the call has returned"
+    );
+}
+
+#[test]
+fn an_image_upload_past_its_time_limit_is_unobserved_too() {
+    let _one = one_stub_at_a_time();
+    let scratch = Scratch::new("upload-hangs");
+    let stub = Stub::new(&scratch, HANGING);
+    let image = scratch.path().join("picture.png");
+    std::fs::write(&image, b"not really a png").unwrap();
+    let lock = locked(&scratch);
+    let posted = block_on(commander(&lock).with_time_limit(SHORT).post_in_thread(PostInThread_Data {
+        channel: channel(&stub.program()),
+        thread_id: ThreadId("$root".into()),
+        content: Content::Image(FilePath(image.to_str().unwrap().into())),
+    }));
+    assert_eq!(posted, Posting_Data::Unposted(MatrixFailure::Unobserved));
+    assert_eq!(stub.runs(), 1, "nothing is posted after an upload that did not end");
+    assert!(!stub_process(&stub).exists());
+}
+
+#[test]
+fn a_commander_within_its_time_limit_posts_as_before() {
+    let _one = one_stub_at_a_time();
+    let scratch = Scratch::new("root-in-time");
+    let stub = Stub::new(&scratch, &format!("sleep 0.1\n{EVENT_LINE}"));
+    let lock = locked(&scratch);
+    let rooted = block_on(commander(&lock).with_time_limit(TimeLimit(Duration::from_secs(10))).post_root(PostRoot_Data {
+        channel: channel(&stub.program()),
+        subject: Subject("The reset rule".into()),
+        content: text("Reset.2 is published."),
+    }));
+    assert_eq!(rooted, Rooting_Data::Rooted(ThreadId("$x".into())));
+}
+
+#[test]
+fn a_flow_client_past_its_time_limit_is_killed_and_signalled() {
+    let _one = one_stub_at_a_time();
+    let scratch = Scratch::new("deliver-hangs");
+    let stub = Stub::new(&scratch, HANGING);
+    let request = deliver_request(&stub, About::Outside);
+    let begun = Instant::now();
+    let delivered = FlowClient::new(SHORT).deliver(request.clone());
+    assert_eq!(delivered, Delivery_Data::Undelivered(FlowFailure::Signalled));
+    assert!(begun.elapsed() < Duration::from_secs(10));
+    assert!(!stub_process(&stub).exists(), "the client is killed and reaped before the call returns");
+    let lock = locked(&scratch);
+    let through_commander = block_on(commander(&lock).with_time_limit(SHORT).deliver(request));
+    assert_eq!(through_commander, Delivery_Data::Undelivered(FlowFailure::Signalled));
 }
