@@ -1,6 +1,6 @@
 use flow::{Address, Aspect, Model, Topic};
 use messenger_core::{
-    Channel, CommanderPath, Configuration, Content, FlowClientPath, Homeserver,
+    Channel, CommanderPath, Configuration, Content, EventId, FlowClientPath, Homeserver,
     LivingUserId, MatrixFailure, Reason, Refusal, RoomId, Setting, Subject, Text, ThreadId,
     emission::{
         About, Announcing_Data, Deliver_Data, Delivery_Data, Emission, PostInThread_Data,
@@ -415,7 +415,7 @@ async fn room_message_requires_a_configured_communicator() {
 async fn first_unread_announces_once_and_emits_one_post() {
     let mut fixture = Fixture::default();
     assert_eq!(
-        fixture.messenger.unread().await,
+        fixture.messenger.unread(EventId("$utd".into())).await,
         Unreadable_Data::Announced
     );
     assert_eq!(
@@ -428,10 +428,10 @@ async fn first_unread_announces_once_and_emits_one_post() {
 #[tokio::test]
 async fn second_unread_is_withheld_without_an_emission() {
     let mut fixture = Fixture::default();
-    fixture.messenger.unread().await;
+    fixture.messenger.unread(EventId("$utd".into())).await;
     fixture.messenger.emission.seen.clear();
     assert_eq!(
-        fixture.messenger.unread().await,
+        fixture.messenger.unread(EventId("$utd".into())).await,
         Unreadable_Data::Withheld
     );
     assert!(fixture.messenger.emission.seen.is_empty());
@@ -440,7 +440,7 @@ async fn second_unread_is_withheld_without_an_emission() {
 #[tokio::test]
 async fn an_admitted_heard_lifts_the_rule_so_the_next_unread_announces_again() {
     let mut fixture = Fixture::default();
-    fixture.messenger.unread().await;
+    fixture.messenger.unread(EventId("$utd".into())).await;
     assert_eq!(
         fixture
             .messenger
@@ -454,7 +454,7 @@ async fn an_admitted_heard_lifts_the_rule_so_the_next_unread_announces_again() {
     assert_eq!(fixture.messenger.memory.state.notice, Notice::Quiet);
     fixture.messenger.emission.seen.clear();
     assert_eq!(
-        fixture.messenger.attempt(Operation::Unread).await,
+        fixture.messenger.attempt(Operation::Unread(EventId("$utd".into()))).await,
         Outcome::Unreadable(Unreadable_Data::Announced)
     );
     assert_eq!(
@@ -466,7 +466,7 @@ async fn an_admitted_heard_lifts_the_rule_so_the_next_unread_announces_again() {
 #[tokio::test]
 async fn a_heard_that_is_refused_still_lifts_the_rule() {
     let mut fixture = Fixture::default();
-    fixture.messenger.unread().await;
+    fixture.messenger.unread(EventId("$utd".into())).await;
     assert_eq!(
         fixture
             .messenger
@@ -485,13 +485,13 @@ async fn an_unposted_notice_is_not_recorded_so_the_next_unread_tries_again() {
     let mut fixture = Fixture::default();
     fixture.messenger.emission.announcing = Announcing_Data::Unposted(MatrixFailure::Forbidden);
     assert_eq!(
-        fixture.messenger.unread().await,
+        fixture.messenger.unread(EventId("$utd".into())).await,
         Unreadable_Data::Refused(Refusal::MatrixFailure(MatrixFailure::Forbidden))
     );
     assert_eq!(fixture.messenger.memory.state.notice, Notice::Quiet);
     fixture.messenger.emission.announcing = Announcing_Data::Posted;
     assert_eq!(
-        fixture.messenger.unread().await,
+        fixture.messenger.unread(EventId("$utd".into())).await,
         Unreadable_Data::Announced
     );
     assert_eq!(fixture.messenger.emission.seen.len(), 2);
@@ -502,7 +502,7 @@ async fn unread_without_configuration_is_refused_without_an_external_call() {
     let mut fixture = Fixture::default();
     fixture.messenger.memory.state.configuration.room_id_option = None;
     assert_eq!(
-        fixture.messenger.unread().await,
+        fixture.messenger.unread(EventId("$utd".into())).await,
         Unreadable_Data::Refused(Refusal::Unconfigured)
     );
     assert!(fixture.messenger.emission.seen.is_empty());

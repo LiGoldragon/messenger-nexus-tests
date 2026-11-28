@@ -99,8 +99,27 @@ fn configure_observe_open_say_and_hear_in_one_state() {
     assert_eq!(out(&outside), "HeardAccepted");
     assert!(flow_client.argv().unwrap()[0].starts_with("Send.{ { Psyche core Fable } MiddleAbrupt.Living.{ «outside any thread» «Hello.» } }"));
 
+    // An Unread carries the event id it could not read; one notice at room level.
+    let unread = run(COMMUNICATION, &state, "Unread.$utd1");
+    assert_eq!(out(&unread), "UnreadAccepted", "{}", String::from_utf8_lossy(&unread.stderr));
+    let again = run(COMMUNICATION, &state, "Unread.$utd2");
+    assert_eq!(out(&again), "UnreadAccepted");
+
     assert!(state.join("memory").exists());
     assert!(state.join("lock").exists());
+}
+
+#[test]
+fn a_typed_input_runs_as_its_datom_does() {
+    use messenger_core::{EventId, signal::Input};
+    let scratch = Scratch::new("typed");
+    let state = scratch.path().join("state");
+    // Unconfigured: the notice is refused the same way by both routes.
+    let typed = OneShot::new(&state).ordinary_input(Input::Unread(EventId("$utd".into()))).unwrap();
+    let text = OneShot::new(&state).ordinary("Unread.$utd").unwrap();
+    assert_eq!(typed, text);
+    assert_eq!(typed.text, "Refused.Unconfigured");
+    assert!(typed.refused);
 }
 
 #[test]
@@ -163,7 +182,7 @@ printf '%s\n' '{"event_id":"$notice","room_id":"!r"}'"#,
     configure(&state, &format!("Configure.FlowClientPath.«{}»", flow_client.program().display()));
     let notice = || FileMemory::new(state.join("memory")).recall().unwrap().notice;
 
-    let first = run(COMMUNICATION, &state, "Unread");
+    let first = run(COMMUNICATION, &state, "Unread.$utd");
     assert_eq!(out(&first), "UnreadAccepted", "{}", String::from_utf8_lossy(&first.stderr));
     assert_eq!(first.status.code(), Some(0));
     assert_eq!(posts(), 1);
@@ -171,7 +190,7 @@ printf '%s\n' '{"event_id":"$notice","room_id":"!r"}'"#,
     assert_eq!(notice(), Notice::Announced);
 
     for _ in 0..2 {
-        let withheld = run(COMMUNICATION, &state, "Unread");
+        let withheld = run(COMMUNICATION, &state, "Unread.$utd");
         assert_eq!(out(&withheld), "UnreadAccepted");
         assert_eq!(withheld.status.code(), Some(0));
     }
@@ -183,7 +202,7 @@ printf '%s\n' '{"event_id":"$notice","room_id":"!r"}'"#,
     assert_eq!(notice(), Notice::Quiet);
     assert_eq!(posts(), 1, "a Heard posts nothing to the room");
 
-    let again = run(COMMUNICATION, &state, "Unread");
+    let again = run(COMMUNICATION, &state, "Unread.$utd");
     assert_eq!(out(&again), "UnreadAccepted");
     assert_eq!(posts(), 2);
     assert_eq!(notice(), Notice::Announced);
