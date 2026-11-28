@@ -271,21 +271,31 @@ async fn failed_record_commit_is_not_answered_as_opened() {
 }
 
 #[tokio::test]
-async fn images_are_refused_before_any_external_call() {
+async fn an_image_opens_a_thread_as_text_does() {
     let mut fixture = Fixture::default();
+    let subject = Subject("subject".into());
+    let image = Content::Image(messenger_core::FilePath("/fixture/image.png".into()));
     let result = fixture
         .messenger
         .open(Operation_Opening_Data {
-            address: fixture.opener,
-            subject: Subject("subject".into()),
-            content: Content::Image(messenger_core::FilePath("/fixture/image".into())),
+            address: fixture.opener.clone(),
+            subject: subject.clone(),
+            content: image.clone(),
         })
         .await;
     assert_eq!(
         result,
-        Outcome_Opening_Data::Refused(Refusal::UnsupportedContent)
+        Outcome_Opening_Data::Opened(ThreadId("$root".into()))
     );
-    assert!(fixture.messenger.emission.seen.is_empty());
+    assert_eq!(fixture.messenger.memory.state.thread_vector.len(), 1);
+    assert_eq!(
+        fixture.messenger.emission.seen,
+        vec![Emission::PostRoot(PostRoot_Data {
+            channel: fixture_channel(),
+            subject,
+            content: image,
+        })]
+    );
 }
 
 #[test]

@@ -26,7 +26,8 @@ state directory of their own (`<state>/lock`, `<state>/memory`,
 `<state>/sending/credentials.json`, `<state>/sending/store`):
 
 - `tests/commander.rs`: each Matrix Commander call's exact arguments and
-  standard input, and how its end is mapped to a typed failure;
+  standard input, an image's encrypted upload and its `m.image` event among
+  them, and how its end is mapped to a typed failure;
 - `tests/datom.rs`: the datoms the commands read, an Open and every
   Configure Setting;
 - `tests/lock.rs`: the one lock over the state, a second holder waiting;
